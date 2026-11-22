@@ -2063,8 +2063,8 @@ public class SplashService: ObservableObject {
                 )
             }
             
-            // Poll for up to 30 intervals (24 seconds) to detect server startup
-            for _ in 0..<30 {
+            // Poll for up to 150 intervals (120 seconds) to detect server startup (handles initial Neural Engine calibration in Splash 1.7.1+)
+            for _ in 0..<150 {
                 try? await Task.sleep(nanoseconds: 800_000_000)
                 await self.checkServerStatus()
                 if self.isRunning { break }
