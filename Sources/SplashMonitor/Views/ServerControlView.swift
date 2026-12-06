@@ -1108,12 +1108,15 @@ public struct ServerControlView: View {
             }
             
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                let port = service.activePort
                 AgentButton(
                     name: "Claude Code",
                     icon: "brain.head.profile",
                     command: "claude",
+                    copyCommand: "splash claude --port \(port)",
                     isInstalled: service.isAgentInstalled(agent: "claude"),
-                    isServerRunning: service.isRunning
+                    isServerRunning: service.isRunning,
+                    onCopy: { cmd in copyToClipboard(cmd); showCopied(tr(es: "¡Comando Claude copiado!", en: "Claude command copied!")) }
                 ) {
                     handleAgentLaunch(name: "Claude Code", command: "claude")
                 }
@@ -1122,9 +1125,11 @@ public struct ServerControlView: View {
                     name: "Claude Cowork",
                     icon: "person.2.badge.gearshape",
                     command: "claude-cowork",
-                    subtitle: "Claude for Mac",
+                    subtitle: "open -a Claude",
+                    copyCommand: "ANTHROPIC_BASE_URL=\"http://127.0.0.1:\(port)\" ANTHROPIC_AUTH_TOKEN=\"splash\" open -a Claude",
                     isInstalled: service.isAgentInstalled(agent: "claude-cowork"),
-                    isServerRunning: service.isRunning
+                    isServerRunning: service.isRunning,
+                    onCopy: { cmd in copyToClipboard(cmd); showCopied(tr(es: "¡Comando Claude.app copiado!", en: "Claude.app command copied!")) }
                 ) {
                     handleAgentLaunch(name: "Claude Cowork", command: "claude-cowork")
                 }
@@ -1133,9 +1138,11 @@ public struct ServerControlView: View {
                     name: "ChatGPT Desktop",
                     icon: "sparkles",
                     command: "chatgpt",
-                    subtitle: "Codex & OWL (macOS)",
+                    subtitle: "open -a ChatGPT",
+                    copyCommand: "OPENAI_BASE_URL=\"http://127.0.0.1:\(port)/v1\" OPENAI_API_KEY=\"splash\" open -a ChatGPT",
                     isInstalled: service.isAgentInstalled(agent: "chatgpt"),
-                    isServerRunning: service.isRunning
+                    isServerRunning: service.isRunning,
+                    onCopy: { cmd in copyToClipboard(cmd); showCopied(tr(es: "¡Comando ChatGPT copiado!", en: "ChatGPT command copied!")) }
                 ) {
                     handleAgentLaunch(name: "ChatGPT Desktop", command: "chatgpt")
                 }
@@ -1144,8 +1151,10 @@ public struct ServerControlView: View {
                     name: "OpenCode",
                     icon: "chevron.left.forwardslash.chevron.right",
                     command: "opencode",
+                    copyCommand: "splash opencode --port \(port)",
                     isInstalled: service.isAgentInstalled(agent: "opencode"),
-                    isServerRunning: service.isRunning
+                    isServerRunning: service.isRunning,
+                    onCopy: { cmd in copyToClipboard(cmd); showCopied(tr(es: "¡Comando OpenCode copiado!", en: "OpenCode command copied!")) }
                 ) {
                     handleAgentLaunch(name: "OpenCode", command: "opencode")
                 }
@@ -1154,8 +1163,10 @@ public struct ServerControlView: View {
                     name: "Codex",
                     icon: "terminal",
                     command: "codex",
+                    copyCommand: "splash codex --port \(port)",
                     isInstalled: service.isAgentInstalled(agent: "codex"),
-                    isServerRunning: service.isRunning
+                    isServerRunning: service.isRunning,
+                    onCopy: { cmd in copyToClipboard(cmd); showCopied(tr(es: "¡Comando Codex copiado!", en: "Codex command copied!")) }
                 ) {
                     handleAgentLaunch(name: "Codex", command: "codex")
                 }
@@ -1164,8 +1175,10 @@ public struct ServerControlView: View {
                     name: "Hermes",
                     icon: "bolt.horizontal",
                     command: "hermes",
+                    copyCommand: "splash hermes --port \(port)",
                     isInstalled: service.isAgentInstalled(agent: "hermes"),
-                    isServerRunning: service.isRunning
+                    isServerRunning: service.isRunning,
+                    onCopy: { cmd in copyToClipboard(cmd); showCopied(tr(es: "¡Comando Hermes copiado!", en: "Hermes command copied!")) }
                 ) {
                     handleAgentLaunch(name: "Hermes", command: "hermes")
                 }
@@ -1174,9 +1187,11 @@ public struct ServerControlView: View {
                     name: "Pi Agent",
                     icon: "character.cursor.ibeam",
                     command: "pi",
-                    subtitle: "pi.dev (Splash 1.3+)",
+                    subtitle: "splash pi",
+                    copyCommand: "splash pi --port \(port)",
                     isInstalled: service.isAgentInstalled(agent: "pi"),
-                    isServerRunning: service.isRunning
+                    isServerRunning: service.isRunning,
+                    onCopy: { cmd in copyToClipboard(cmd); showCopied(tr(es: "¡Comando Pi copiado!", en: "Pi command copied!")) }
                 ) {
                     handleAgentLaunch(name: "Pi Agent", command: "pi")
                 }
@@ -1185,11 +1200,52 @@ public struct ServerControlView: View {
                     name: "DeepSeek Harness",
                     icon: "cpu.fill",
                     command: "dsh",
-                    subtitle: "App / dsh (DeepSeek AI)",
+                    subtitle: "OPENAI_BASE_URL=... dsh",
+                    copyCommand: "OPENAI_BASE_URL=\"http://127.0.0.1:\(port)/v1\" OPENAI_API_KEY=\"splash\" dsh web",
                     isInstalled: service.isAgentInstalled(agent: "dsh"),
-                    isServerRunning: service.isRunning
+                    isServerRunning: service.isRunning,
+                    onCopy: { cmd in copyToClipboard(cmd); showCopied(tr(es: "¡Comando dsh copiado!", en: "dsh command copied!")) }
                 ) {
                     handleAgentLaunch(name: "DeepSeek Harness", command: "dsh")
+                }
+                
+                AgentButton(
+                    name: "Antigravity CLI",
+                    icon: "terminal.fill",
+                    command: "agy",
+                    subtitle: "splash-agy",
+                    copyCommand: "GEMINI_API_KEY=\"splash\" GOOGLE_GEMINI_BASE_URL=\"http://127.0.0.1:8006\" agy --settings '{\"modelProvider\":\"gemini\"}'",
+                    isInstalled: service.isAgentInstalled(agent: "agy"),
+                    isServerRunning: service.isRunning,
+                    onCopy: { cmd in copyToClipboard(cmd); showCopied(tr(es: "¡Comando agy copiado!", en: "agy command copied!")) }
+                ) {
+                    handleAgentLaunch(name: "Antigravity CLI", command: "agy")
+                }
+                
+                AgentButton(
+                    name: "Antigravity IDE",
+                    icon: "hammer.fill",
+                    command: "antigravity-ide",
+                    subtitle: "open -a \"Antigravity IDE\"",
+                    copyCommand: "GEMINI_API_KEY=\"splash\" GOOGLE_GEMINI_BASE_URL=\"http://127.0.0.1:8006\" open -a \"Antigravity IDE\"",
+                    isInstalled: service.isAgentInstalled(agent: "antigravity-ide"),
+                    isServerRunning: service.isRunning,
+                    onCopy: { cmd in copyToClipboard(cmd); showCopied(tr(es: "¡Comando Antigravity IDE copiado!", en: "Antigravity IDE command copied!")) }
+                ) {
+                    handleAgentLaunch(name: "Antigravity IDE", command: "antigravity-ide")
+                }
+                
+                AgentButton(
+                    name: "Antigravity 2.0",
+                    icon: "app.badge.fill",
+                    command: "antigravity-app",
+                    subtitle: "open -a Antigravity",
+                    copyCommand: "GEMINI_API_KEY=\"splash\" GOOGLE_GEMINI_BASE_URL=\"http://127.0.0.1:8006\" open -a Antigravity",
+                    isInstalled: service.isAgentInstalled(agent: "antigravity-app"),
+                    isServerRunning: service.isRunning,
+                    onCopy: { cmd in copyToClipboard(cmd); showCopied(tr(es: "¡Comando Antigravity 2.0 copiado!", en: "Antigravity 2.0 command copied!")) }
+                ) {
+                    handleAgentLaunch(name: "Antigravity 2.0", command: "antigravity-app")
                 }
             }
         }
@@ -1279,43 +1335,62 @@ struct AgentButton: View {
     let icon: String
     let command: String
     var subtitle: String? = nil
+    var copyCommand: String? = nil
     let isInstalled: Bool
     let isServerRunning: Bool
+    var onCopy: ((String) -> Void)? = nil
     let action: () -> Void
     
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 11))
-                    .foregroundColor(isServerRunning ? .accentColor : .secondary)
-                
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 4) {
-                        Text(name)
-                            .font(.system(size: 11, weight: .medium))
+        HStack(spacing: 6) {
+            Button(action: action) {
+                HStack(spacing: 6) {
+                    Image(systemName: icon)
+                        .font(.system(size: 11))
+                        .foregroundColor(isServerRunning ? .accentColor : .secondary)
+                    
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 4) {
+                            Text(name)
+                                .font(.system(size: 11, weight: .medium))
+                            
+                            Circle()
+                                .fill(isInstalled ? Color.green : Color.secondary.opacity(0.4))
+                                .frame(width: 5, height: 5)
+                        }
                         
-                        Circle()
-                            .fill(isInstalled ? Color.green : Color.secondary.opacity(0.4))
-                            .frame(width: 5, height: 5)
+                        Text(subtitle ?? "splash \(command)")
+                            .font(.system(size: 9, design: .monospaced))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                     }
                     
-                    Text(subtitle ?? "splash \(command)")
-                        .font(.system(size: 9, design: .monospaced))
-                        .foregroundColor(.secondary)
+                    Spacer()
+                    
+                    Image(systemName: "arrow.up.forward.app")
+                        .font(.system(size: 9))
+                        .foregroundColor(isServerRunning ? .secondary : .secondary.opacity(0.4))
                 }
-                
-                Spacer()
-                
-                Image(systemName: "arrow.up.forward.app")
-                    .font(.system(size: 9))
-                    .foregroundColor(isServerRunning ? .secondary : .secondary.opacity(0.4))
             }
-            .padding(6)
-            .background(Color(nsColor: .controlBackgroundColor))
-            .cornerRadius(6)
-            .opacity(isServerRunning ? 1.0 : 0.75)
+            .buttonStyle(.plain)
+            
+            if let copyCmd = copyCommand, let onCopy = onCopy {
+                Button {
+                    onCopy(copyCmd)
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 9))
+                        .foregroundColor(.secondary)
+                        .padding(4)
+                }
+                .buttonStyle(.plain)
+                .help(copyCmd)
+            }
         }
-        .buttonStyle(.plain)
+        .padding(6)
+        .background(Color(nsColor: .controlBackgroundColor))
+        .cornerRadius(6)
+        .opacity(isServerRunning ? 1.0 : 0.75)
     }
 }

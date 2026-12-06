@@ -407,6 +407,23 @@ public struct ConnectedAppsView: View {
                 )
                 
                 IntegrationGuideCard(
+                    title: "Antigravity CLI & IDE (agy)",
+                    subtitle: tr(es: "Google Antigravity vía Puente Gemini→Splash", en: "Google Antigravity via Gemini→Splash Bridge"),
+                    icon: "hammer.fill",
+                    badge: "Gemini Bridge :8006",
+                    color: .purple,
+                    steps: [
+                        tr(es: "1. Splash Monitor inicia el puente Gemini→Splash en puerto 8006", en: "1. Splash Monitor starts the Gemini→Splash bridge on port 8006"),
+                        tr(es: "2. Variables inyectadas automáticamente al lanzar CLI o IDE:", en: "2. Env vars injected automatically when launching CLI or IDE:"),
+                        "export GEMINI_API_KEY=\"splash\"",
+                        "export GOOGLE_GEMINI_BASE_URL=\"http://127.0.0.1:8006\"",
+                        tr(es: "3. Comando CLI por sesión (sin alterar tu cuenta cloud):", en: "3. Per-session CLI command (keeps your cloud account intact):"),
+                        "agy --settings '{\"modelProvider\":\"gemini\"}'"
+                    ],
+                    copyText: "export GEMINI_API_KEY=\"splash\"\nexport GOOGLE_GEMINI_BASE_URL=\"http://127.0.0.1:8006\"\nagy --settings '{\"modelProvider\":\"gemini\"}'"
+                )
+                
+                IntegrationGuideCard(
                     title: "Hermes Agent",
                     subtitle: tr(es: "Agente de Nous Research", en: "Nous Research coding agent"),
                     icon: "bolt.horizontal.fill",

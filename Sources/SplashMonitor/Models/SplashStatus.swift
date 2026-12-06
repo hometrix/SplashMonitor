@@ -297,6 +297,27 @@ public struct DiskMetrics: Codable {
         case writtenLastDayBytes = "written_last_day_bytes"
         case writesGated = "writes_gated"
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        capacityBytes = try c.decodeIfPresent(Int64.self, forKey: .capacityBytes)
+        limitBytes = try c.decodeIfPresent(Int64.self, forKey: .limitBytes)
+        usedBytes = try c.decodeIfPresent(Int64.self, forKey: .usedBytes)
+        volumeAvailableBytes = try c.decodeIfPresent(Int64.self, forKey: .volumeAvailableBytes)
+        writeBudgetBytes = try c.decodeIfPresent(Int64.self, forKey: .writeBudgetBytes)
+        readBytes = try c.decodeIfPresent(Int64.self, forKey: .readBytes)
+        writtenBytes = try c.decodeIfPresent(Int64.self, forKey: .writtenBytes)
+        writtenLastHourBytes = try c.decodeIfPresent(Int64.self, forKey: .writtenLastHourBytes)
+        writtenLastDayBytes = try c.decodeIfPresent(Int64.self, forKey: .writtenLastDayBytes)
+        if let boolVal = try? c.decodeIfPresent(Bool.self, forKey: .writesGated) {
+            writesGated = boolVal
+        } else if let strVal = try? c.decodeIfPresent(String.self, forKey: .writesGated) {
+            let normalized = strVal.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            writesGated = !(normalized.isEmpty || normalized == "no" || normalized == "false" || normalized == "none" || normalized == "off")
+        } else {
+            writesGated = nil
+        }
+    }
 }
 
 // MARK: - Lock file model

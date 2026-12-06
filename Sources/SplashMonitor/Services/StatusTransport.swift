@@ -11,6 +11,12 @@ public protocol StatusTransport: Sendable {
 
 /// Implementación de producción: `GET http://127.0.0.1:<puerto>/status`.
 public struct URLSessionStatusTransport: StatusTransport {
+    private static let directSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.connectionProxyDictionary = [:]
+        return URLSession(configuration: config)
+    }()
+
     public init() {}
 
     public func fetchStatus(port: Int, timeout: TimeInterval) async -> SplashStatus? {
@@ -18,7 +24,7 @@ public struct URLSessionStatusTransport: StatusTransport {
         var request = URLRequest(url: url)
         request.timeoutInterval = timeout
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
+        guard let (data, response) = try? await Self.directSession.data(for: request),
               let http = response as? HTTPURLResponse, http.statusCode == 200,
               let decoded = try? JSONDecoder().decode(SplashStatus.self, from: data) else {
             return nil

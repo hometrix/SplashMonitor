@@ -499,6 +499,7 @@ public class SplashService: ObservableObject {
         let scriptContent = """
         #!/bin/bash
         printf "\\e]0;\(title)\\a"
+        export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.cargo/bin:$HOME/.gemini/bin:$PATH"
         \(command)
         """
         try? scriptContent.write(to: scriptURL, atomically: true, encoding: .utf8)
@@ -2204,13 +2205,46 @@ public class SplashService: ObservableObject {
         
         var lines = content.components(separatedBy: .newlines)
         var updated = false
+        var hasModelProvider = false
+        var inSplashSection = false
+        var hasSplashSection = false
+        var splashBaseUrlUpdated = false
+
         for (i, line) in lines.enumerated() {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("[") && trimmed.hasSuffix("]") {
+                inSplashSection = (trimmed == "[model_providers.splash]")
+                if inSplashSection { hasSplashSection = true }
+                continue
+            }
             if trimmed.hasPrefix("model") && trimmed.contains("=") && !trimmed.hasPrefix("model_") {
                 lines[i] = "model = \"\(model)\""
                 updated = true
+            } else if trimmed.hasPrefix("model_provider") && trimmed.contains("=") && !trimmed.hasPrefix("model_providers") {
+                lines[i] = "model_provider = \"splash\""
+                hasModelProvider = true
+                updated = true
             } else if trimmed.hasPrefix("openai_base_url") && trimmed.contains("=") {
                 lines[i] = "openai_base_url = \"http://127.0.0.1:\(port)/v1\""
+                updated = true
+            } else if inSplashSection && trimmed.hasPrefix("base_url") && trimmed.contains("=") {
+                lines[i] = "base_url = \"http://127.0.0.1:\(port)/v1\""
+                splashBaseUrlUpdated = true
+                updated = true
+            }
+        }
+
+        if hasModelProvider && !hasSplashSection {
+            lines.append("")
+            lines.append("[model_providers.splash]")
+            lines.append("name = \"Splash\"")
+            lines.append("base_url = \"http://127.0.0.1:\(port)/v1\"")
+            lines.append("env_key = \"SPLASH_API_KEY\"")
+            lines.append("wire_api = \"responses\"")
+            updated = true
+        } else if hasSplashSection && !splashBaseUrlUpdated {
+            if let idx = lines.firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "[model_providers.splash]" }) {
+                lines.insert("base_url = \"http://127.0.0.1:\(port)/v1\"", at: idx + 1)
                 updated = true
             }
         }
@@ -2221,6 +2255,38 @@ public class SplashService: ObservableObject {
                 override(newContent, codexConfigURL)
             } else {
                 try? newContent.write(to: codexConfigURL, atomically: true, encoding: .utf8)
+            }
+        }
+    }
+    
+    /// Sincroniza el modelo y puerto activos en ~/.claude/settings.json (bloque `env`)
+    /// para evitar que configuraciones previas (ej. MiMo) intercepten a Claude Cowork / Claude.app.
+    public func syncClaudeEnvironment(model: String, port: Int) {
+        guard !model.isEmpty && model != "Ninguno" else { return }
+        let home = shellEnvironmentDirectory ?? FileManager.default.homeDirectoryForCurrentUser
+        let claudeSettingsURL = home.appendingPathComponent(".claude/settings.json")
+        guard FileManager.default.fileExists(atPath: claudeSettingsURL.path),
+              let data = try? Data(contentsOf: claudeSettingsURL),
+              var json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+            return
+        }
+        
+        var envDict = (json["env"] as? [String: Any]) ?? [:]
+        envDict["ANTHROPIC_BASE_URL"] = "http://127.0.0.1:\(port)"
+        envDict["ANTHROPIC_AUTH_TOKEN"] = "splash"
+        envDict["ANTHROPIC_MODEL"] = model
+        envDict["ANTHROPIC_DEFAULT_OPUS_MODEL"] = model
+        envDict["ANTHROPIC_DEFAULT_SONNET_MODEL"] = model
+        envDict["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = model
+        envDict.removeValue(forKey: "CLAUDE_CODE_AUTO_COMPACT_WINDOW")
+        json["env"] = envDict
+        
+        if let updatedData = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys]),
+           let newContent = String(data: updatedData, encoding: .utf8) {
+            if let override = shellWriteOverride {
+                override(newContent + "\n", claudeSettingsURL)
+            } else {
+                try? (newContent + "\n").write(to: claudeSettingsURL, atomically: true, encoding: .utf8)
             }
         }
     }
@@ -2253,12 +2319,32 @@ public class SplashService: ObservableObject {
                 || FileManager.default.isExecutableFile(atPath: "\(home)/.npm-global/bin/dsh")
                 || FileManager.default.isExecutableFile(atPath: "\(home)/.local/bin/dsh")
         }
+        if agent == "agy" {
+            let home = FileManager.default.homeDirectoryForCurrentUser.path
+            return installedAgents.contains("agy")
+                || FileManager.default.isExecutableFile(atPath: "\(home)/.gemini/bin/agy")
+                || FileManager.default.isExecutableFile(atPath: "/opt/homebrew/bin/agy")
+                || FileManager.default.isExecutableFile(atPath: "/usr/local/bin/agy")
+                || FileManager.default.isExecutableFile(atPath: "\(home)/.local/bin/agy")
+        }
+        if agent == "antigravity-ide" {
+            let home = FileManager.default.homeDirectoryForCurrentUser.path
+            return installedAgents.contains("antigravity-ide")
+                || FileManager.default.fileExists(atPath: "/Applications/Antigravity IDE.app")
+                || FileManager.default.fileExists(atPath: "\(home)/Applications/Antigravity IDE.app")
+        }
+        if agent == "antigravity-app" {
+            let home = FileManager.default.homeDirectoryForCurrentUser.path
+            return installedAgents.contains("antigravity-app")
+                || FileManager.default.fileExists(atPath: "/Applications/Antigravity.app")
+                || FileManager.default.fileExists(atPath: "\(home)/Applications/Antigravity.app")
+        }
         return installedAgents.contains(agent)
     }
     
     /// Background check — safe to call from any thread
     public func refreshAgentAvailability() {
-        let agents = ["claude", "opencode", "codex", "hermes", "pi", "dsh"]
+        let agents = ["claude", "opencode", "codex", "hermes", "pi", "dsh", "agy"]
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         
         Task.detached(priority: .utility) {
@@ -2270,7 +2356,8 @@ public class SplashService: ObservableObject {
                     "/usr/bin/\(agent)",
                     "\(home)/.npm-global/bin/\(agent)",
                     "\(home)/.cargo/bin/\(agent)",
-                    "\(home)/.local/bin/\(agent)"
+                    "\(home)/.local/bin/\(agent)",
+                    "\(home)/.gemini/bin/\(agent)"
                 ]
                 if candidates.contains(where: { FileManager.default.isExecutableFile(atPath: $0) }) {
                     found.insert(agent)
@@ -2292,6 +2379,16 @@ public class SplashService: ObservableObject {
                FileManager.default.fileExists(atPath: "/Applications/DeepSeekHarness.app") ||
                FileManager.default.fileExists(atPath: "\(home)/Applications/DeepSeekHarness.app") {
                 found.insert("dsh")
+            }
+            // Detección de Antigravity IDE en macOS
+            if FileManager.default.fileExists(atPath: "/Applications/Antigravity IDE.app") ||
+               FileManager.default.fileExists(atPath: "\(home)/Applications/Antigravity IDE.app") {
+                found.insert("antigravity-ide")
+            }
+            // Detección de Antigravity 2.0 App en macOS
+            if FileManager.default.fileExists(atPath: "/Applications/Antigravity.app") ||
+               FileManager.default.fileExists(atPath: "\(home)/Applications/Antigravity.app") {
+                found.insert("antigravity-app")
             }
             let result = found
             await MainActor.run {
@@ -2318,13 +2415,17 @@ public class SplashService: ObservableObject {
             return URL(string: "https://pi.dev/")!
         case "dsh":
             return URL(string: "https://github.com/deepseek-ai/deepseek-harness")!
+        case "agy":
+            return URL(string: "https://antigravity.google/docs/cli")!
+        case "antigravity-ide", "antigravity-app":
+            return URL(string: "https://antigravity.google/")!
         default:
             return URL(string: "https://github.com/incoai/splash")!
         }
     }
     
-    /// Agentes que el motor sabe lanzar (`splash <agente>` o app nativa para cowork/chatgpt o dsh).
-    public static let supportedAgents = ["claude", "claude-cowork", "opencode", "codex", "hermes", "pi", "chatgpt", "dsh"]
+    /// Agentes que el motor sabe lanzar (`splash <agente>` o app nativa para cowork/chatgpt/dsh/antigravity).
+    public static let supportedAgents = ["claude", "claude-cowork", "opencode", "codex", "hermes", "pi", "chatgpt", "dsh", "agy", "antigravity-ide", "antigravity-app"]
     
     public func launchAgent(agent: String) {
         guard isSplashInstalled else {
@@ -2339,6 +2440,9 @@ public class SplashService: ObservableObject {
         
         // Manejo específico para Claude Desktop / Cowork (App GUI macOS)
         if agent == "claude-cowork" {
+            let port = self.activePort
+            let targetModel = !self.activeModel.isEmpty && self.activeModel != "Ninguno" ? self.activeModel : self.selectedModelForLaunch
+            syncClaudeEnvironment(model: targetModel, port: port)
             let home = FileManager.default.homeDirectoryForCurrentUser.path
             let appURL = [
                 URL(fileURLWithPath: "/Applications/Claude.app"),
@@ -2348,6 +2452,15 @@ public class SplashService: ObservableObject {
             if let targetURL = appURL {
                 let config = NSWorkspace.OpenConfiguration()
                 config.activates = true
+                config.environment = [
+                    "SPLASH_PORT": "\(port)",
+                    "ANTHROPIC_BASE_URL": "http://127.0.0.1:\(port)",
+                    "ANTHROPIC_AUTH_TOKEN": "splash",
+                    "ANTHROPIC_MODEL": targetModel,
+                    "ANTHROPIC_DEFAULT_OPUS_MODEL": targetModel,
+                    "ANTHROPIC_DEFAULT_SONNET_MODEL": targetModel,
+                    "ANTHROPIC_DEFAULT_HAIKU_MODEL": targetModel
+                ]
                 NSWorkspace.shared.openApplication(at: targetURL, configuration: config) { _, error in
                     if let error = error {
                         Task { @MainActor in
@@ -2363,8 +2476,9 @@ public class SplashService: ObservableObject {
         
         // Manejo específico para ChatGPT Desktop / Codex (App GUI macOS)
         if agent == "chatgpt" {
+            let port = self.activePort
             let targetModel = !self.activeModel.isEmpty && self.activeModel != "Ninguno" ? self.activeModel : self.selectedModelForLaunch
-            syncCodexEnvironment(model: targetModel, port: self.activePort)
+            syncCodexEnvironment(model: targetModel, port: port)
             
             let home = FileManager.default.homeDirectoryForCurrentUser.path
             let appURL = [
@@ -2375,6 +2489,12 @@ public class SplashService: ObservableObject {
             if let targetURL = appURL {
                 let config = NSWorkspace.OpenConfiguration()
                 config.activates = true
+                config.environment = [
+                    "SPLASH_PORT": "\(port)",
+                    "SPLASH_API_KEY": "splash",
+                    "OPENAI_BASE_URL": "http://127.0.0.1:\(port)/v1",
+                    "OPENAI_API_KEY": "splash"
+                ]
                 NSWorkspace.shared.openApplication(at: targetURL, configuration: config) { _, error in
                     if let error = error {
                         Task { @MainActor in
@@ -2458,6 +2578,72 @@ public class SplashService: ObservableObject {
             return
         }
         
+        // Manejo específico para Antigravity CLI (agy), Antigravity IDE y Antigravity 2.0 App vía Puente Gemini -> Splash
+        if agent == "agy" || agent == "antigravity-ide" || agent == "antigravity-app" {
+            let port = self.activePort
+            let bridgePort = ensureGeminiSplashBridgeRunning(splashPort: port)
+            let home = FileManager.default.homeDirectoryForCurrentUser.path
+            
+            if agent == "antigravity-ide" || agent == "antigravity-app" {
+                let isApp2 = (agent == "antigravity-app")
+                let appFileName = isApp2 ? "Antigravity.app" : "Antigravity IDE.app"
+                let displayName = isApp2 ? "Antigravity 2.0" : "Antigravity IDE"
+                let openName = isApp2 ? "Antigravity" : "Antigravity IDE"
+                
+                let appURL = [
+                    URL(fileURLWithPath: "/Applications/\(appFileName)"),
+                    URL(fileURLWithPath: "\(home)/Applications/\(appFileName)")
+                ].first(where: { FileManager.default.fileExists(atPath: $0.path) })
+                
+                if let targetURL = appURL {
+                    let config = NSWorkspace.OpenConfiguration()
+                    config.activates = true
+                    config.environment = [
+                        "SPLASH_PORT": "\(port)",
+                        "GEMINI_API_KEY": "splash",
+                        "GOOGLE_GEMINI_BASE_URL": "http://127.0.0.1:\(bridgePort)"
+                    ]
+                    NSWorkspace.shared.openApplication(at: targetURL, configuration: config) { _, error in
+                        if let error = error {
+                            Task { @MainActor in
+                                self.lastError = "Error al abrir \(displayName): \(error.localizedDescription)"
+                            }
+                        }
+                    }
+                } else {
+                    _ = CommandRunner.run("/usr/bin/open", ["-a", openName])
+                }
+                return
+            }
+            
+            let agyCandidates = [
+                "\(home)/.gemini/bin/agy",
+                "/opt/homebrew/bin/agy",
+                "/usr/local/bin/agy",
+                "\(home)/.local/bin/agy"
+            ]
+            let agyExec = agyCandidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) ?? "\(home)/.gemini/bin/agy"
+            
+            let cmd = """
+            echo "🤖 ==============================================="
+            echo "⚡️ Conectando Antigravity CLI (agy) a Splash..."
+            echo "🔌 Puerto Splash: \(port) | Puente Gemini: \(bridgePort)"
+            echo "🌐 Endpoint: http://127.0.0.1:\(bridgePort)"
+            echo "==============================================="
+            echo ""
+            export SPLASH_PORT="\(port)"
+            export GEMINI_API_KEY="splash"
+            export GOOGLE_GEMINI_BASE_URL="http://127.0.0.1:\(bridgePort)"
+            exec "\(agyExec)" --settings '{"modelProvider":"gemini"}'
+            """
+            runInTerminal(
+                command: cmd,
+                title: "Antigravity CLI - Splash",
+                scriptFileName: "launch_agy.command"
+            )
+            return
+        }
+        
         let splashPath = splashExecutablePath
         let port = self.activePort
         // SIEMPRE configurar env vars con el puerto activo y pasar --port nativo si el motor lo soporta (Splash 1.3.0+)
@@ -2483,6 +2669,123 @@ public class SplashService: ObservableObject {
             scriptFileName: "launch_\(agent).command"
         )
     }
+    
+    /// Asegura que el puente Gemini -> Splash esté instalado y escuchando en localhost:8006.
+    @discardableResult
+    public func ensureGeminiSplashBridgeRunning(splashPort: Int, bridgePort: Int = 8006) -> Int {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: dataDirectory, withIntermediateDirectories: true)
+        let logsDir = dataDirectory.appendingPathComponent("logs")
+        try? fm.createDirectory(at: logsDir, withIntermediateDirectories: true)
+        
+        let destScript = dataDirectory.appendingPathComponent("gemini_splash_bridge.py")
+        let repoScriptPaths = [
+            URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("scripts/gemini_splash_bridge.py").path,
+            Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("scripts/gemini_splash_bridge.py").path
+        ]
+        if let srcPath = repoScriptPaths.first(where: { fm.fileExists(atPath: $0) }),
+           let content = try? String(contentsOfFile: srcPath, encoding: .utf8) {
+            try? content.write(to: destScript, atomically: true, encoding: .utf8)
+        } else if !fm.fileExists(atPath: destScript.path) {
+            try? Self.embeddedGeminiBridgeScript.write(to: destScript, atomically: true, encoding: .utf8)
+        }
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: destScript.path)
+        
+        // Si ya hay un proceso escuchando en bridgePort, reutilizarlo
+        let check = CommandRunner.run("/usr/sbin/lsof", ["-tiTCP:\(bridgePort)", "-sTCP:LISTEN"])
+        if check.succeeded && !check.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return bridgePort
+        }
+        
+        let logFile = logsDir.appendingPathComponent("gemini_bridge.log").path
+        let launchCmd = "SPLASH_BASE_URL=\"http://127.0.0.1:\(splashPort)/v1\" SPLASH_MODEL=\"auto\" BRIDGE_PORT=\"\(bridgePort)\" nohup /usr/bin/python3 \"\(destScript.path)\" > \"\(logFile)\" 2>&1 &"
+        _ = CommandRunner.run("/bin/bash", ["-c", launchCmd])
+        return bridgePort
+    }
+    
+    private static let embeddedGeminiBridgeScript = #"""
+#!/usr/bin/env python3
+from __future__ import annotations
+import http.server, json, os, urllib.error, urllib.request
+SPLASH_BASE = os.environ.get("SPLASH_BASE_URL", "http://127.0.0.1:8005/v1").rstrip("/")
+SPLASH_MODEL = os.environ.get("SPLASH_MODEL", "auto")
+LISTEN_HOST = os.environ.get("BRIDGE_HOST", "127.0.0.1")
+LISTEN_PORT = int(os.environ.get("BRIDGE_PORT", "8006"))
+_NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def resolve_model():
+    if SPLASH_MODEL and SPLASH_MODEL.lower() != "auto": return SPLASH_MODEL
+    try:
+        with _NO_PROXY.open(urllib.request.Request(f"{SPLASH_BASE}/models"), timeout=2.0) as r:
+            d = json.loads(r.read().decode("utf-8")).get("data") or []
+            if d and d[0].get("id"): return d[0]["id"]
+    except Exception: pass
+    return "default"
+class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def _json(self, code, obj):
+        out = json.dumps(obj).encode("utf-8")
+        self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(out))); self.send_header("Connection", "close"); self.end_headers(); self.wfile.write(out)
+    def do_GET(self):
+        m = resolve_model(); self._json(200, {"models": [{"name": f"models/{m}", "displayName": m}]})
+    def do_POST(self):
+        raw = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode("utf-8", "replace")
+        body = json.loads(raw) if raw else {}
+        if ":countTokens" in self.path: self._json(200, {"totalTokens": max(1, len(raw)//4)}); return
+        msgs = []
+        if isinstance(body.get("systemInstruction"), dict):
+            t = "\n".join(p.get("text","") for p in (body["systemInstruction"].get("parts") or []) if isinstance(p, dict) and p.get("text"))
+            if t: msgs.append({"role": "system", "content": t})
+        for it in body.get("contents") or []:
+            role = "assistant" if it.get("role") == "model" else it.get("role", "user")
+            texts, tcs, trs = [], [], []
+            for idx, p in enumerate(it.get("parts") or []):
+                if "text" in p and not p.get("thought"): texts.append(p["text"])
+                elif "functionCall" in p:
+                    fc = p["functionCall"] or {}
+                    tcs.append({"id": fc.get("id") or f"call_{idx}", "type": "function", "function": {"name": fc.get("name",""), "arguments": json.dumps(fc.get("args",{}))}})
+                elif "functionResponse" in p:
+                    fr = p["functionResponse"] or {}
+                    trs.append({"role": "tool", "tool_call_id": fr.get("id") or f"call_{idx}", "content": json.dumps(fr.get("response",{}))})
+            if trs: msgs.extend(trs)
+            else:
+                m = {"role": role, "content": "\n".join(texts)}
+                if tcs and role == "assistant": m["tool_calls"] = tcs
+                msgs.append(m)
+        is_sse = "alt=sse" in self.path or "streamGenerateContent" in self.path
+        payload = {"model": resolve_model(), "messages": msgs, "stream": is_sse}
+        tools = [{"type":"function","function":{"name":fd.get("name",""),"description":fd.get("description",""),"parameters":fd.get("parameters") or fd.get("parametersJsonSchema") or {"type":"object","properties":{}}}} for t in (body.get("tools") or []) for fd in (t.get("functionDeclarations") or [])]
+        if tools: payload["tools"] = tools
+        req = urllib.request.Request(f"{SPLASH_BASE}/chat/completions", data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            if is_sse:
+                self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Connection", "close"); self.end_headers()
+                with _NO_PROXY.open(req, timeout=300) as resp:
+                    for line in resp:
+                        s = line.decode("utf-8", "replace").strip()
+                        if not s.startswith("data: ") or s[6:] == "[DONE]": continue
+                        ch = json.loads(s[6:]); c = (ch.get("choices") or [{}])[0]; d = c.get("delta") or {}; pts = []
+                        if d.get("reasoning_content"): pts.append({"text": d["reasoning_content"], "thought": True})
+                        if d.get("content"): pts.append({"text": d["content"]})
+                        for tc in d.get("tool_calls") or []:
+                            fn = tc.get("function") or {}
+                            if fn.get("name"):
+                                try: args = json.loads(fn.get("arguments") or "{}")
+                                except Exception: args = {}
+                                pts.append({"functionCall": {"name": fn["name"], "args": args}})
+                        gc = {"candidates": [{"content": {"role": "model", "parts": pts or [{"text": ""}]}, **({"finishReason": "STOP"} if c.get("finish_reason") else {})}]}
+                        self.wfile.write(f"data: {json.dumps(gc)}\r\n\r\n".encode()); self.wfile.flush()
+            else:
+                with _NO_PROXY.open(req, timeout=300) as resp: r = json.loads(resp.read().decode())
+                txt = ((r.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+                self._json(200, {"candidates": [{"content": {"role": "model", "parts": [{"text": txt}]}, "finishReason": "STOP"}]})
+        except (BrokenPipeError, ConnectionResetError): pass
+        except Exception as e:
+            try: self._json(502, {"error": {"code": 502, "message": str(e)}})
+            except Exception: pass
+    def log_message(self, *args): pass
+if __name__ == "__main__":
+    http.server.ThreadingHTTPServer((LISTEN_HOST, LISTEN_PORT), H).serve_forever()
+"""#
     
     // MARK: - Formatting Helpers
     
