@@ -611,6 +611,7 @@ public class SplashService: ObservableObject {
         // 2. Consultar /status a través del transporte inyectable
         if let decoded = await transport.fetchStatus(port: activePort, timeout: 1.0) {
             self.status = decoded
+            self.updateDockIconBadge(from: decoded)
             self.isRunning = decoded.ready ?? true
             if let instanceModel = decoded.instance?.model {
                 self.activeModel = instanceModel
@@ -639,6 +640,8 @@ public class SplashService: ObservableObject {
             } else {
                 self.isRunning = false
                 self.status = nil
+        self.updateDockIconBadge(from: nil)
+                self.updateDockIconBadge(from: nil)
             }
         }
         
@@ -693,6 +696,7 @@ public class SplashService: ObservableObject {
             self.lastUsedPort = port
             self.syncShellEnvironment(port: port)
             self.status = decoded
+            self.updateDockIconBadge(from: decoded)
             self.isRunning = decoded.ready ?? true
             if let instanceModel = decoded.instance?.model {
                 self.activeModel = instanceModel
@@ -1461,6 +1465,7 @@ public class SplashService: ObservableObject {
         await terminator.stopEngine(port: activePort, candidatePids: candidateStopPIDs())
         self.isRunning = false
         self.status = nil
+        self.updateDockIconBadge(from: nil)
         self.activePid = nil
         self.speedHistory.removeAll()
         timer?.invalidate()
@@ -2789,6 +2794,18 @@ if __name__ == "__main__":
     
     // MARK: - Formatting Helpers
     
+    private var lastDockTokenBadgeCount: Int? = nil
+
+    private func updateDockIconBadge(from status: SplashStatus?) {
+        let tokens = Int(status?.metrics?.decodeOutputTokens ?? 0)
+        let targetCount: Int? = tokens > 0 ? tokens : nil
+        guard targetCount != lastDockTokenBadgeCount else { return }
+        lastDockTokenBadgeCount = targetCount
+        if let app = NSApp, let icon = AppIconView.renderDockIcon(tokenCount: targetCount) {
+            app.applicationIconImage = icon
+        }
+    }
+
     public var formattedTokensDecode: String {
         guard let tokens = status?.metrics?.decodeOutputTokens else { return "0" }
         return formatNumber(tokens)

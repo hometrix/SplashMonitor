@@ -3,9 +3,28 @@ import AppKit
 
 public struct AppIconView: View {
     public let size: CGFloat
+    public let tokenCount: Int?
     
-    public init(size: CGFloat = 28) {
+    public init(size: CGFloat = 28, tokenCount: Int? = nil) {
         self.size = size
+        self.tokenCount = tokenCount
+    }
+    
+    public static func formatTokenBadge(_ count: Int) -> String {
+        if count >= 1_000_000 {
+            return String(format: "%.1fM", Double(count) / 1_000_000)
+        } else if count >= 1_000 {
+            let k = Double(count) / 1_000
+            return k >= 10 ? String(format: "%.0fK", k) : String(format: "%.1fK", k)
+        }
+        return "\(count)"
+    }
+    
+    @MainActor
+    public static func renderDockIcon(tokenCount: Int?) -> NSImage? {
+        let renderer = ImageRenderer(content: AppIconView(size: 512, tokenCount: tokenCount))
+        renderer.scale = 1.0
+        return renderer.nsImage
     }
     
     private var loadedIconImage: NSImage? {
@@ -40,6 +59,32 @@ public struct AppIconView: View {
     }
     
     public var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            baseIcon
+            if let count = tokenCount, count > 0 {
+                Text(Self.formatTokenBadge(count))
+                    .font(.system(size: max(9, size * 0.22), weight: .bold, design: .monospaced))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, max(4, size * 0.08))
+                    .padding(.vertical, max(2, size * 0.04))
+                    .background(
+                        Capsule()
+                            .fill(
+                                LinearGradient(
+                                    colors: [Color.cyan, Color.indigo],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                            .shadow(color: .black.opacity(0.45), radius: max(2, size * 0.03), x: 0, y: 1)
+                    )
+                    .padding(max(1, size * 0.04))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var baseIcon: some View {
         if let nsImage = loadedIconImage {
             Image(nsImage: nsImage)
                 .resizable()

@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import Combine
 
 @MainActor
@@ -274,6 +275,7 @@ public final class ChatService: ObservableObject {
         let startTime = CFAbsoluteTimeGetCurrent()
         var firstTokenTime: CFAbsoluteTime?
         var tokenCount = 0
+        var lastDockBadgeUpdate: CFAbsoluteTime = 0
         var fullText = ""
         var thinkingText = ""
         var isInsideThinkTag = false
@@ -352,6 +354,15 @@ public final class ChatService: ObservableObject {
                 
                 self.currentTokensPerSecond = tokPerSec
                 
+                // Actualizar el badge de tokens en vivo en el icono del Dock (throttled cada 300ms)
+                let now = CFAbsoluteTimeGetCurrent()
+                if now - lastDockBadgeUpdate >= 0.3 {
+                    lastDockBadgeUpdate = now
+                    if let app = NSApp, let dockImg = AppIconView.renderDockIcon(tokenCount: tokenCount) {
+                        app.applicationIconImage = dockImg
+                    }
+                }
+                
                 // Actualizar el mensaje reactivamente en la sesión
                 if sessionIndex < self.sessions.count {
                     if let msgIdx = self.sessions[sessionIndex].messages.firstIndex(where: { $0.id == assistantMessageId }) {
@@ -379,6 +390,9 @@ public final class ChatService: ObservableObject {
         }
         
         self.isGenerating = false
+        if let app = NSApp, let cleanDockImg = AppIconView.renderDockIcon(tokenCount: nil) {
+            app.applicationIconImage = cleanDockImg
+        }
         self.saveSessionsToDisk()
     }
     
