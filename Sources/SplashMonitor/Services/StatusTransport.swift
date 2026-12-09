@@ -24,6 +24,11 @@ public struct URLSessionStatusTransport: StatusTransport {
         var request = URLRequest(url: url)
         request.timeoutInterval = timeout
         request.cachePolicy = .reloadIgnoringLocalCacheData
+        let apiKey = (UserDefaults.standard.string(forKey: "serverApiKey") ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if !apiKey.isEmpty {
+            request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        }
         guard let (data, response) = try? await Self.directSession.data(for: request),
               let http = response as? HTTPURLResponse, http.statusCode == 200,
               let decoded = try? JSONDecoder().decode(SplashStatus.self, from: data) else {
