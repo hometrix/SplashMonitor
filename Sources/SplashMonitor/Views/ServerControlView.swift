@@ -5,6 +5,8 @@ public struct ServerControlView: View {
     @ObservedObject var service: SplashService
     @ObservedObject var loc = Localization.shared
     @State private var portString: String = "8000"
+    @State private var revealApiKey: Bool = false
+    @State private var copiedApiKey: Bool = false
     @State private var isCustomModel: Bool = false
     @State private var customModelText: String = ""
     @State private var copiedMessage: String? = nil
@@ -1193,16 +1195,69 @@ public struct ServerControlView: View {
             }
 
             // API Key (--api-key) para proteger acceso LAN / remoto
-            HStack(spacing: 8) {
-                Label(tr(es: "API Key (--api-key)", en: "API Key (--api-key)"), systemImage: "key.fill")
+            HStack(spacing: 6) {
+                Label(tr(es: "API Key", en: "API Key"), systemImage: "key.fill")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(service.serverApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .orange : .green)
-                SecureField(
-                    tr(es: "Opcional (recomendado si expones en LAN/DuckDNS)", en: "Optional (recommended for LAN/DuckDNS)"),
-                    text: $service.serverApiKey
-                )
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: 10, design: .monospaced))
+                if revealApiKey {
+                    TextField(
+                        tr(es: "Opcional (recomendado en LAN/DuckDNS)", en: "Optional (recommended for LAN/DuckDNS)"),
+                        text: $service.serverApiKey
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 10, design: .monospaced))
+                } else {
+                    SecureField(
+                        tr(es: "Opcional (recomendado en LAN/DuckDNS)", en: "Optional (recommended for LAN/DuckDNS)"),
+                        text: $service.serverApiKey
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 10, design: .monospaced))
+                }
+                Button {
+                    revealApiKey.toggle()
+                } label: {
+                    Image(systemName: revealApiKey ? "eye.slash" : "eye")
+                        .font(.system(size: 10))
+                }
+                .buttonStyle(.borderless)
+                .help(tr(es: "Mostrar u ocultar clave", en: "Show or hide key"))
+
+                Button {
+                    _ = service.generateAndSetApiKey()
+                    copiedApiKey = false
+                } label: {
+                    Label(tr(es: "Generar", en: "Generate"), systemImage: "wand.and.stars")
+                        .font(.system(size: 10, weight: .medium))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help(tr(es: "Generar API Key segura aleatoria", en: "Generate random secure API Key"))
+
+                if !service.serverApiKey.isEmpty {
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(service.serverApiKey, forType: .string)
+                        copiedApiKey = true
+                    } label: {
+                        Image(systemName: copiedApiKey ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 10))
+                            .foregroundColor(copiedApiKey ? .green : .primary)
+                    }
+                    .buttonStyle(.borderless)
+                    .help(tr(es: "Copiar API Key", en: "Copy API Key"))
+
+                    Button {
+                        service.serverApiKey = ""
+                        copiedApiKey = false
+                    } label: {
+                        Image(systemName: "xmark.circle")
+                            .font(.system(size: 10))
+                            .foregroundColor(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .help(tr(es: "Quitar API Key", en: "Clear API Key"))
+                }
             }
 
             // Preview + Apply button

@@ -2,6 +2,7 @@ import Foundation
 import Combine
 import SwiftUI
 import AppKit
+import Security
 
 // MARK: - Port Conflict Model
 
@@ -133,6 +134,21 @@ public class SplashService: ObservableObject {
             minP: samplingMinP,
             presencePenalty: samplingPresencePenalty
         )
+    }
+
+    public static func generateRandomApiKey(byteCount: Int = 24) -> String {
+        var bytes = [UInt8](repeating: 0, count: max(16, byteCount))
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        if status == errSecSuccess {
+            return "sk-splash-" + bytes.map { String(format: "%02x", $0) }.joined()
+        }
+        return "sk-splash-" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+    }
+
+    public func generateAndSetApiKey() -> String {
+        let key = Self.generateRandomApiKey()
+        self.serverApiKey = key
+        return key
     }
 
     public func applySamplingPreset(_ preset: SamplingPreset) {

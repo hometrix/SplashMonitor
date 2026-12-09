@@ -354,4 +354,13 @@ final class SamplingSettingsTests: XCTestCase {
         let result = values.cliString()
         XCTAssertTrue(result.contains("--sampling-default"), "cliString() should contain --sampling-default")
     }
+
+    @MainActor
+    func testGenerateRandomApiKey_hasValidPrefixAndUniqueness() {
+        let key1 = SplashService.generateRandomApiKey()
+        let key2 = SplashService.generateRandomApiKey()
+        XCTAssertTrue(key1.hasPrefix("sk-splash-"))
+        XCTAssertEqual(key1.count, "sk-splash-".count + 48)
+        XCTAssertNotEqual(key1, key2)
+    }
 }
