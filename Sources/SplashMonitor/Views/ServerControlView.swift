@@ -70,6 +70,9 @@ public struct ServerControlView: View {
             // 2. Model Selection & Launch Section (FEATURED)
             modelSelectionAndLaunchView
             
+            // 2.5. Sampling Defaults (--sampling-default)
+            samplingDefaultsView
+            
             // 3. Coding Agents Launcher
             agentsLauncherView
             
@@ -1087,6 +1090,152 @@ public struct ServerControlView: View {
         }
     }
     
+    // MARK: - 2.5. Sampling Defaults (--sampling-default)
+    private var samplingDefaultsView: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(
+                    tr(es: "Muestreo por Defecto (--sampling-default)", en: "Default Sampling (--sampling-default)"),
+                    systemImage: "slider.horizontal.3"
+                )
+                .font(.system(size: 11, weight: .semibold))
+                Spacer()
+                Text(service.samplingPreset == SamplingPreset.automatic.rawValue
+                     ? tr(es: "Automático (Splash)", en: "Automatic (Splash)")
+                     : tr(es: "Activo al arrancar", en: "Active on launch"))
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(service.samplingPreset == SamplingPreset.automatic.rawValue ? .secondary : .cyan)
+            }
+
+            // 1-click Presets
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(SamplingPreset.allCases.filter { $0 != .custom }) { preset in
+                        let isSelected = service.samplingPreset == preset.rawValue
+                        Button {
+                            service.applySamplingPreset(preset)
+                        } label: {
+                            Text(tr(es: preset.labelEs, en: preset.labelEn))
+                                .font(.system(size: 10, weight: isSelected ? .semibold : .regular))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(isSelected ? Color.cyan.opacity(0.22) : Color.secondary.opacity(0.1))
+                                .foregroundColor(isSelected ? .cyan : .primary)
+                                .cornerRadius(6)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6)
+                                        .stroke(isSelected ? Color.cyan.opacity(0.6) : Color.clear, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            // Manual sliders (hidden only when Automatic is selected? Always editable so user can tweak!)
+            VStack(spacing: 6) {
+                samplingSliderRow(
+                    title: "temperature",
+                    value: Binding(
+                        get: { service.samplingTemperature },
+                        set: { service.samplingTemperature = $0; service.samplingPreset = SamplingPreset.custom.rawValue }
+                    ),
+                    range: 0...2,
+                    step: 0.05,
+                    format: "%.2f"
+                )
+                samplingSliderRow(
+                    title: "top_p",
+                    value: Binding(
+                        get: { service.samplingTopP },
+                        set: { service.samplingTopP = $0; service.samplingPreset = SamplingPreset.custom.rawValue }
+                    ),
+                    range: 0...1,
+                    step: 0.05,
+                    format: "%.2f"
+                )
+                HStack(spacing: 8) {
+                    Text("top_k")
+                        .font(.system(size: 10, design: .monospaced))
+                        .frame(width: 110, alignment: .leading)
+                    Slider(
+                        value: Binding(
+                            get: { Double(service.samplingTopK) },
+                            set: { service.samplingTopK = Int($0.rounded()); service.samplingPreset = SamplingPreset.custom.rawValue }
+                        ),
+                        in: 0...100,
+                        step: 1
+                    )
+                    Text("\(service.samplingTopK)")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .frame(width: 44, alignment: .trailing)
+                }
+                samplingSliderRow(
+                    title: "min_p",
+                    value: Binding(
+                        get: { service.samplingMinP },
+                        set: { service.samplingMinP = $0; service.samplingPreset = SamplingPreset.custom.rawValue }
+                    ),
+                    range: 0...0.5,
+                    step: 0.01,
+                    format: "%.2f"
+                )
+                samplingSliderRow(
+                    title: "presence_penalty",
+                    value: Binding(
+                        get: { service.samplingPresencePenalty },
+                        set: { service.samplingPresencePenalty = $0; service.samplingPreset = SamplingPreset.custom.rawValue }
+                    ),
+                    range: 0...2,
+                    step: 0.1,
+                    format: "%.1f"
+                )
+            }
+
+            // Preview + Apply button
+            HStack(spacing: 8) {
+                Text(service.currentSamplingValues?.cliString() ?? tr(es: "(Sin --sampling-default: usa valores del modelo)", en: "(No --sampling-default: uses model defaults)"))
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundColor(.green)
+                    .lineLimit(2)
+                    .textSelection(.enabled)
+                Spacer()
+                Button {
+                    let port = Int(portString) ?? service.activePort
+                    service.startServer(model: launchTargetModel, port: port)
+                } label: {
+                    Text(service.isRunning
+                         ? tr(es: "Aplicar y Reiniciar", en: "Apply & Restart")
+                         : tr(es: "Aplicar y Arrancar", en: "Apply & Start"))
+                        .font(.system(size: 10, weight: .semibold))
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
+        }
+        .padding(10)
+        .background(Color(nsColor: .controlBackgroundColor))
+        .cornerRadius(8)
+    }
+
+    private func samplingSliderRow(
+        title: String,
+        value: Binding<Double>,
+        range: ClosedRange<Double>,
+        step: Double,
+        format: String
+    ) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.system(size: 10, design: .monospaced))
+                .frame(width: 110, alignment: .leading)
+            Slider(value: value, in: range, step: step)
+            Text(String(format: format, value.wrappedValue))
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .frame(width: 44, alignment: .trailing)
+        }
+    }
+
     // MARK: - 3. Coding Agents Launcher
     private var agentsLauncherView: some View {
         VStack(alignment: .leading, spacing: 6) {

@@ -114,6 +114,36 @@ public class SplashService: ObservableObject {
     // Splash 1.4.0+ Settings
     @AppStorage("verifyRows") public var verifyRows: String = "auto" // "auto" | "all"
     @AppStorage("expertMemory") public var expertMemory: String = "auto" // "auto", "off", "4G", "8G", "12G", "16G", "24G"
+
+    // Splash 1.7.x Sampling Defaults (--sampling-default)
+    @AppStorage("samplingPreset") public var samplingPreset: String = SamplingPreset.automatic.rawValue
+    @AppStorage("samplingTemperature") public var samplingTemperature: Double = 0.6
+    @AppStorage("samplingTopP") public var samplingTopP: Double = 0.95
+    @AppStorage("samplingTopK") public var samplingTopK: Int = 20
+    @AppStorage("samplingMinP") public var samplingMinP: Double = 0.0
+    @AppStorage("samplingPresencePenalty") public var samplingPresencePenalty: Double = 0.0
+
+    public var currentSamplingValues: SamplingValues? {
+        guard samplingPreset != SamplingPreset.automatic.rawValue else { return nil }
+        return SamplingValues.clamped(
+            temperature: samplingTemperature,
+            topP: samplingTopP,
+            topK: samplingTopK,
+            minP: samplingMinP,
+            presencePenalty: samplingPresencePenalty
+        )
+    }
+
+    public func applySamplingPreset(_ preset: SamplingPreset) {
+        samplingPreset = preset.rawValue
+        if let values = preset.defaultValues {
+            samplingTemperature = values.temperature
+            samplingTopP = values.topP
+            samplingTopK = values.topK
+            samplingMinP = values.minP
+            samplingPresencePenalty = values.presencePenalty
+        }
+    }
     
     // MARK: - Perfil de Configuración Óptima (Apple Silicon M4 Max / 64 GB)
     
@@ -1999,7 +2029,8 @@ public class SplashService: ObservableObject {
             let customFlagsString = (customTokens + modelTokens).joined(separator: " ")
             let customFlagsEcho = customFlagsString.isEmpty ? "" : "\necho \"🛠️ Flags CLI:  \(customFlagsString)\""
             
-            let extraOptions = [hostFlag, allowedHostFlags, allowedOriginFlags, contextFlag, idleReleaseFlag, maxMemoryFlag, languageFlag, stateFormatFlag, thinkingBudgetFlag, persistentCacheFlag, verifyRowsFlag, expertMemoryFlag, customFlagsString].filter { !$0.isEmpty }.joined(separator: " ")
+            let samplingFlag = self.currentSamplingValues?.cliString() ?? ""
+            let extraOptions = [hostFlag, allowedHostFlags, allowedOriginFlags, contextFlag, idleReleaseFlag, maxMemoryFlag, languageFlag, stateFormatFlag, thinkingBudgetFlag, persistentCacheFlag, verifyRowsFlag, expertMemoryFlag, samplingFlag, customFlagsString].filter { !$0.isEmpty }.joined(separator: " ")
             let effectiveLaunchModel = ModelIDValidator.launchModelId(validatedModel)
             let runCmd = "\"\(splashPath)\" serve --model \"\(effectiveLaunchModel)\" --port \"\(port)\" \(extraOptions) \(aliasFlags)"
             
