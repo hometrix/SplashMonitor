@@ -43,9 +43,7 @@ public struct AppIconView: View {
             "Resources/app_icon_droplet_transparent.png",
             "Resources/AppIcon.icns",
             "../Resources/app_icon_droplet_transparent.png",
-            "../Resources/AppIcon.icns",
-            "/Users/hometrix/ProyectosJMGREPDEV/SplashMonitor/Resources/app_icon_droplet_transparent.png",
-            "/Users/hometrix/ProyectosJMGREPDEV/SplashMonitor/Resources/AppIcon.icns"
+            "../Resources/AppIcon.icns"
         ]
         
         for path in candidates {

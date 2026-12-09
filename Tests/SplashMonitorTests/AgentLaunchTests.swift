@@ -3,6 +3,7 @@ import XCTest
 
 final class AgentLaunchTests: XCTestCase {
     
+    @MainActor
     func testSupportedAgentsIncludesClaudeCowork() {
         XCTAssertTrue(SplashService.supportedAgents.contains("claude-cowork"), "supportedAgents debe incluir 'claude-cowork'")
         XCTAssertTrue(SplashService.supportedAgents.contains("claude"))

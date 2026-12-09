@@ -101,6 +101,7 @@ public class SplashService: ObservableObject {
     @AppStorage("autoReleaseOnMemoryPressure") public var autoReleaseOnMemoryPressure: Bool = true
     @AppStorage("allowedHosts") public var allowedHosts: String = ""
     @AppStorage("allowedOrigins") public var allowedOrigins: String = "*"
+    @AppStorage("serverApiKey") public var serverApiKey: String = ""
     @AppStorage("languageOnly") public var languageOnly: Bool = false
     @AppStorage("customServerFlags") public var customServerFlags: String = ""
     /// JSON `{"<id de modelo>": "<flags>"}`; ver `PerModelServerFlags`.
@@ -2029,8 +2030,12 @@ public class SplashService: ObservableObject {
             let customFlagsString = (customTokens + modelTokens).joined(separator: " ")
             let customFlagsEcho = customFlagsString.isEmpty ? "" : "\necho \"🛠️ Flags CLI:  \(customFlagsString)\""
             
+            let trimmedApiKey = self.serverApiKey
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == "." }
+            let apiKeyFlag = trimmedApiKey.isEmpty ? "" : "--api-key \"\(trimmedApiKey)\""
             let samplingFlag = self.currentSamplingValues?.cliString() ?? ""
-            let extraOptions = [hostFlag, allowedHostFlags, allowedOriginFlags, contextFlag, idleReleaseFlag, maxMemoryFlag, languageFlag, stateFormatFlag, thinkingBudgetFlag, persistentCacheFlag, verifyRowsFlag, expertMemoryFlag, samplingFlag, customFlagsString].filter { !$0.isEmpty }.joined(separator: " ")
+            let extraOptions = [hostFlag, allowedHostFlags, allowedOriginFlags, apiKeyFlag, contextFlag, idleReleaseFlag, maxMemoryFlag, languageFlag, stateFormatFlag, thinkingBudgetFlag, persistentCacheFlag, verifyRowsFlag, expertMemoryFlag, samplingFlag, customFlagsString].filter { !$0.isEmpty }.joined(separator: " ")
             let effectiveLaunchModel = ModelIDValidator.launchModelId(validatedModel)
             let runCmd = "\"\(splashPath)\" serve --model \"\(effectiveLaunchModel)\" --port \"\(port)\" \(extraOptions) \(aliasFlags)"
             

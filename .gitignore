@@ -89,3 +89,6 @@ splash-monitor-audit-*.html
 # Artefactos de empaquetado (se publican como assets del release, no se versionan)
 SHA256SUMS
 
+
+# Node dependencies (local tooling)
+node_modules/

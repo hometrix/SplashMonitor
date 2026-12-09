@@ -71,6 +71,10 @@ final class ScreenshotGeneratorTests: XCTestCase {
     
     @MainActor
     func testGenerateAllModuleScreenshots() throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["GENERATE_SCREENSHOTS"] == "1",
+            "Set GENERATE_SCREENSHOTS=1 to regenerate screenshots"
+        )
         UserDefaults.standard.set(true, forKey: "hasAskedAboutMenuBar")
         
         let languages = ["es", "en"]

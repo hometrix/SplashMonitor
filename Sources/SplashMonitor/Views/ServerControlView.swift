@@ -1192,6 +1192,19 @@ public struct ServerControlView: View {
                 )
             }
 
+            // API Key (--api-key) para proteger acceso LAN / remoto
+            HStack(spacing: 8) {
+                Label(tr(es: "API Key (--api-key)", en: "API Key (--api-key)"), systemImage: "key.fill")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(service.serverApiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .orange : .green)
+                SecureField(
+                    tr(es: "Opcional (recomendado si expones en LAN/DuckDNS)", en: "Optional (recommended for LAN/DuckDNS)"),
+                    text: $service.serverApiKey
+                )
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 10, design: .monospaced))
+            }
+
             // Preview + Apply button
             HStack(spacing: 8) {
                 Text(service.currentSamplingValues?.cliString() ?? tr(es: "(Sin --sampling-default: usa valores del modelo)", en: "(No --sampling-default: uses model defaults)"))
