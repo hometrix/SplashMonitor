@@ -2290,6 +2290,9 @@ public class SplashService: ObservableObject {
                 lines[i] = "model_provider = \"splash\""
                 hasModelProvider = true
                 updated = true
+            } else if trimmed.hasPrefix("model_catalog_json") && trimmed.contains("=") {
+                lines[i] = "# \(trimmed) # disabled by Splash Monitor"
+                updated = true
             } else if trimmed.hasPrefix("openai_base_url") && trimmed.contains("=") {
                 lines[i] = "openai_base_url = \"http://127.0.0.1:\(port)/v1\""
                 updated = true
