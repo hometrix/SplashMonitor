@@ -2494,6 +2494,32 @@ public class SplashService: ObservableObject {
     /// Agentes que el motor sabe lanzar (`splash <agente>` o app nativa para cowork/chatgpt/dsh/antigravity).
     public static let supportedAgents = ["claude", "claude-cowork", "opencode", "codex", "hermes", "pi", "chatgpt", "dsh", "agy", "antigravity-ide", "antigravity-app"]
     
+    private func relaunchGUIApp(
+        at targetURL: URL,
+        bundleIdentifiers: [String] = [],
+        displayName: String,
+        environment: [String: String]
+    ) {
+        let resolvedBundleId = Bundle(url: targetURL)?.bundleIdentifier
+        let allIds = Set(bundleIdentifiers + (resolvedBundleId.map { [$0] } ?? []))
+        for id in allIds {
+            for app in NSRunningApplication.runningApplications(withBundleIdentifier: id) {
+                app.terminate()
+            }
+        }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        config.createsNewApplicationInstance = true
+        config.environment = environment
+        NSWorkspace.shared.openApplication(at: targetURL, configuration: config) { _, error in
+            if let error = error {
+                Task { @MainActor in
+                    self.lastError = "Error al abrir \(displayName): \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
     public func launchAgent(agent: String) {
         guard isSplashInstalled else {
             installSplashDependency()
@@ -2517,32 +2543,22 @@ public class SplashService: ObservableObject {
             ].first(where: { FileManager.default.fileExists(atPath: $0.path) })
             
             if let targetURL = appURL {
-                // Si Claude.app ya está corriendo, cerrarlo primero para que herede las nuevas variables de entorno
-                let runningClaude = NSRunningApplication.runningApplications(withBundleIdentifier: "com.anthropic.claudefordesktop")
-                for app in runningClaude {
-                    app.terminate()
-                }
-                let config = NSWorkspace.OpenConfiguration()
-                config.activates = true
-                config.createsNewApplicationInstance = true
-                config.environment = [
-                    "SPLASH_PORT": "\(port)",
-                    "SPLASH_API_KEY": sanitizedApiKey,
-                    "ANTHROPIC_BASE_URL": "http://127.0.0.1:\(port)",
-                    "ANTHROPIC_AUTH_TOKEN": effectiveClientApiKey,
-                    "ANTHROPIC_API_KEY": sanitizedApiKey.isEmpty ? "" : sanitizedApiKey,
-                    "ANTHROPIC_MODEL": targetModel,
-                    "ANTHROPIC_DEFAULT_OPUS_MODEL": targetModel,
-                    "ANTHROPIC_DEFAULT_SONNET_MODEL": targetModel,
-                    "ANTHROPIC_DEFAULT_HAIKU_MODEL": targetModel
-                ]
-                NSWorkspace.shared.openApplication(at: targetURL, configuration: config) { _, error in
-                    if let error = error {
-                        Task { @MainActor in
-                            self.lastError = "Error al abrir Claude Cowork: \(error.localizedDescription)"
-                        }
-                    }
-                }
+                relaunchGUIApp(
+                    at: targetURL,
+                    bundleIdentifiers: ["com.anthropic.claudefordesktop"],
+                    displayName: "Claude Cowork",
+                    environment: [
+                        "SPLASH_PORT": "\(port)",
+                        "SPLASH_API_KEY": sanitizedApiKey,
+                        "ANTHROPIC_BASE_URL": "http://127.0.0.1:\(port)",
+                        "ANTHROPIC_AUTH_TOKEN": effectiveClientApiKey,
+                        "ANTHROPIC_API_KEY": sanitizedApiKey.isEmpty ? "" : sanitizedApiKey,
+                        "ANTHROPIC_MODEL": targetModel,
+                        "ANTHROPIC_DEFAULT_OPUS_MODEL": targetModel,
+                        "ANTHROPIC_DEFAULT_SONNET_MODEL": targetModel,
+                        "ANTHROPIC_DEFAULT_HAIKU_MODEL": targetModel
+                    ]
+                )
             } else {
                 _ = CommandRunner.run("/usr/bin/open", ["-a", "Claude"])
             }
@@ -2562,28 +2578,17 @@ public class SplashService: ObservableObject {
             ].first(where: { FileManager.default.fileExists(atPath: $0.path) })
             
             if let targetURL = appURL {
-                // Si ChatGPT.app ya está corriendo, cerrarlo primero para que herede SPLASH_API_KEY
-                for bundleId in ["com.openai.codex", "com.openai.chat"] {
-                    for app in NSRunningApplication.runningApplications(withBundleIdentifier: bundleId) {
-                        app.terminate()
-                    }
-                }
-                let config = NSWorkspace.OpenConfiguration()
-                config.activates = true
-                config.createsNewApplicationInstance = true
-                config.environment = [
-                    "SPLASH_PORT": "\(port)",
-                    "SPLASH_API_KEY": effectiveClientApiKey,
-                    "OPENAI_BASE_URL": "http://127.0.0.1:\(port)/v1",
-                    "OPENAI_API_KEY": effectiveClientApiKey
-                ]
-                NSWorkspace.shared.openApplication(at: targetURL, configuration: config) { _, error in
-                    if let error = error {
-                        Task { @MainActor in
-                            self.lastError = "Error al abrir ChatGPT: \(error.localizedDescription)"
-                        }
-                    }
-                }
+                relaunchGUIApp(
+                    at: targetURL,
+                    bundleIdentifiers: ["com.openai.codex", "com.openai.chat"],
+                    displayName: "ChatGPT",
+                    environment: [
+                        "SPLASH_PORT": "\(port)",
+                        "SPLASH_API_KEY": effectiveClientApiKey,
+                        "OPENAI_BASE_URL": "http://127.0.0.1:\(port)/v1",
+                        "OPENAI_API_KEY": effectiveClientApiKey
+                    ]
+                )
             } else {
                 _ = CommandRunner.run("/usr/bin/open", ["-a", "ChatGPT"])
             }
@@ -2602,22 +2607,18 @@ public class SplashService: ObservableObject {
             ].first(where: { FileManager.default.fileExists(atPath: $0.path) })
             
             if let targetURL = appURL {
-                let config = NSWorkspace.OpenConfiguration()
-                config.activates = true
-                config.environment = [
-                    "SPLASH_PORT": "\(port)",
-                    "OPENAI_BASE_URL": "http://127.0.0.1:\(port)/v1",
-                    "OPENAI_API_KEY": effectiveClientApiKey,
-                    "DEEPSEEK_BASE_URL": "http://127.0.0.1:\(port)/v1",
-                    "DSH_BASE_URL": "http://127.0.0.1:\(port)/v1"
-                ]
-                NSWorkspace.shared.openApplication(at: targetURL, configuration: config) { _, error in
-                    if let error = error {
-                        Task { @MainActor in
-                            self.lastError = "Error al abrir DeepSeek Harness: \(error.localizedDescription)"
-                        }
-                    }
-                }
+                relaunchGUIApp(
+                    at: targetURL,
+                    displayName: "DeepSeek Harness",
+                    environment: [
+                        "SPLASH_PORT": "\(port)",
+                        "SPLASH_API_KEY": effectiveClientApiKey,
+                        "OPENAI_BASE_URL": "http://127.0.0.1:\(port)/v1",
+                        "OPENAI_API_KEY": effectiveClientApiKey,
+                        "DEEPSEEK_BASE_URL": "http://127.0.0.1:\(port)/v1",
+                        "DSH_BASE_URL": "http://127.0.0.1:\(port)/v1"
+                    ]
+                )
                 return
             }
             
@@ -2678,20 +2679,16 @@ public class SplashService: ObservableObject {
                 ].first(where: { FileManager.default.fileExists(atPath: $0.path) })
                 
                 if let targetURL = appURL {
-                    let config = NSWorkspace.OpenConfiguration()
-                    config.activates = true
-                    config.environment = [
-                        "SPLASH_PORT": "\(port)",
-                        "GEMINI_API_KEY": "splash",
-                        "GOOGLE_GEMINI_BASE_URL": "http://127.0.0.1:\(bridgePort)"
-                    ]
-                    NSWorkspace.shared.openApplication(at: targetURL, configuration: config) { _, error in
-                        if let error = error {
-                            Task { @MainActor in
-                                self.lastError = "Error al abrir \(displayName): \(error.localizedDescription)"
-                            }
-                        }
-                    }
+                    relaunchGUIApp(
+                        at: targetURL,
+                        displayName: displayName,
+                        environment: [
+                            "SPLASH_PORT": "\(port)",
+                            "SPLASH_API_KEY": effectiveClientApiKey,
+                            "GEMINI_API_KEY": effectiveClientApiKey,
+                            "GOOGLE_GEMINI_BASE_URL": "http://127.0.0.1:\(bridgePort)"
+                        ]
+                    )
                 } else {
                     _ = CommandRunner.run("/usr/bin/open", ["-a", openName])
                 }
