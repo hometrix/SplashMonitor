@@ -2562,8 +2562,15 @@ public class SplashService: ObservableObject {
             ].first(where: { FileManager.default.fileExists(atPath: $0.path) })
             
             if let targetURL = appURL {
+                // Si ChatGPT.app ya está corriendo, cerrarlo primero para que herede SPLASH_API_KEY
+                for bundleId in ["com.openai.codex", "com.openai.chat"] {
+                    for app in NSRunningApplication.runningApplications(withBundleIdentifier: bundleId) {
+                        app.terminate()
+                    }
+                }
                 let config = NSWorkspace.OpenConfiguration()
                 config.activates = true
+                config.createsNewApplicationInstance = true
                 config.environment = [
                     "SPLASH_PORT": "\(port)",
                     "SPLASH_API_KEY": effectiveClientApiKey,
