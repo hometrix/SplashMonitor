@@ -136,6 +136,17 @@ public class SplashService: ObservableObject {
         )
     }
 
+    public var sanitizedApiKey: String {
+        serverApiKey
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == "." }
+    }
+
+    public var effectiveClientApiKey: String {
+        let key = sanitizedApiKey
+        return key.isEmpty ? "splash" : key
+    }
+
     public static func generateRandomApiKey(byteCount: Int = 24) -> String {
         var bytes = [UInt8](repeating: 0, count: max(16, byteCount))
         let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
@@ -550,7 +561,7 @@ public class SplashService: ObservableObject {
         \(command)
         """
         try? scriptContent.write(to: scriptURL, atomically: true, encoding: .utf8)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: scriptURL.path)
         
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/open")
@@ -2046,9 +2057,7 @@ public class SplashService: ObservableObject {
             let customFlagsString = (customTokens + modelTokens).joined(separator: " ")
             let customFlagsEcho = customFlagsString.isEmpty ? "" : "\necho \"🛠️ Flags CLI:  \(customFlagsString)\""
             
-            let trimmedApiKey = self.serverApiKey
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == "." }
+            let trimmedApiKey = self.sanitizedApiKey
             let apiKeyFlag = trimmedApiKey.isEmpty ? "" : "--api-key \"\(trimmedApiKey)\""
             let samplingFlag = self.currentSamplingValues?.cliString() ?? ""
             let extraOptions = [hostFlag, allowedHostFlags, allowedOriginFlags, apiKeyFlag, contextFlag, idleReleaseFlag, maxMemoryFlag, languageFlag, stateFormatFlag, thinkingBudgetFlag, persistentCacheFlag, verifyRowsFlag, expertMemoryFlag, samplingFlag, customFlagsString].filter { !$0.isEmpty }.joined(separator: " ")
@@ -2330,7 +2339,7 @@ public class SplashService: ObservableObject {
         
         var envDict = (json["env"] as? [String: Any]) ?? [:]
         envDict["ANTHROPIC_BASE_URL"] = "http://127.0.0.1:\(port)"
-        envDict["ANTHROPIC_AUTH_TOKEN"] = "splash"
+        envDict["ANTHROPIC_AUTH_TOKEN"] = effectiveClientApiKey
         envDict["ANTHROPIC_MODEL"] = model
         envDict["ANTHROPIC_DEFAULT_OPUS_MODEL"] = model
         envDict["ANTHROPIC_DEFAULT_SONNET_MODEL"] = model
@@ -2512,7 +2521,7 @@ public class SplashService: ObservableObject {
                 config.environment = [
                     "SPLASH_PORT": "\(port)",
                     "ANTHROPIC_BASE_URL": "http://127.0.0.1:\(port)",
-                    "ANTHROPIC_AUTH_TOKEN": "splash",
+                    "ANTHROPIC_AUTH_TOKEN": effectiveClientApiKey,
                     "ANTHROPIC_MODEL": targetModel,
                     "ANTHROPIC_DEFAULT_OPUS_MODEL": targetModel,
                     "ANTHROPIC_DEFAULT_SONNET_MODEL": targetModel,
@@ -2548,9 +2557,9 @@ public class SplashService: ObservableObject {
                 config.activates = true
                 config.environment = [
                     "SPLASH_PORT": "\(port)",
-                    "SPLASH_API_KEY": "splash",
+                    "SPLASH_API_KEY": effectiveClientApiKey,
                     "OPENAI_BASE_URL": "http://127.0.0.1:\(port)/v1",
-                    "OPENAI_API_KEY": "splash"
+                    "OPENAI_API_KEY": effectiveClientApiKey
                 ]
                 NSWorkspace.shared.openApplication(at: targetURL, configuration: config) { _, error in
                     if let error = error {
@@ -2582,7 +2591,7 @@ public class SplashService: ObservableObject {
                 config.environment = [
                     "SPLASH_PORT": "\(port)",
                     "OPENAI_BASE_URL": "http://127.0.0.1:\(port)/v1",
-                    "OPENAI_API_KEY": "splash",
+                    "OPENAI_API_KEY": effectiveClientApiKey,
                     "DEEPSEEK_BASE_URL": "http://127.0.0.1:\(port)/v1",
                     "DSH_BASE_URL": "http://127.0.0.1:\(port)/v1"
                 ]
@@ -2621,7 +2630,7 @@ public class SplashService: ObservableObject {
             echo ""
             export SPLASH_PORT="\(port)"
             export OPENAI_BASE_URL="http://127.0.0.1:\(port)/v1"
-            export OPENAI_API_KEY="splash"
+            export OPENAI_API_KEY="\(effectiveClientApiKey)"
             export DEEPSEEK_BASE_URL="http://127.0.0.1:\(port)/v1"
             export DSH_BASE_URL="http://127.0.0.1:\(port)/v1"
             \(runDshCommand)
@@ -2703,14 +2712,7 @@ public class SplashService: ObservableObject {
         
         let splashPath = splashExecutablePath
         let port = self.activePort
-        // SIEMPRE configurar env vars con el puerto activo y pasar --port nativo si el motor lo soporta (Splash 1.3.0+)
-        let agentRunCommand = """
-        export SPLASH_PORT="\(port)"
-        export ANTHROPIC_BASE_URL="http://127.0.0.1:\(port)"
-        export OPENAI_BASE_URL="http://127.0.0.1:\(port)/v1"
-        export CUSTOM_BASE_URL="http://127.0.0.1:\(port)/v1"
-        exec "\(splashPath)" "\(agent)" --port "\(port)"
-        """
+        let agentRunCommand = agentLaunchScriptBody(agent: agent, port: port, splashPath: splashPath)
         
         let cmd = """
         echo "🤖 ==============================================="
@@ -2727,6 +2729,21 @@ public class SplashService: ObservableObject {
         )
     }
     
+    public func agentLaunchScriptBody(agent: String, port: Int, splashPath: String? = nil) -> String {
+        let execPath = splashPath ?? splashExecutablePath
+        let apiKey = effectiveClientApiKey
+        let splashKeyLine = sanitizedApiKey.isEmpty ? "" : "export SPLASH_API_KEY=\"\(sanitizedApiKey)\"\n"
+        return """
+        export SPLASH_PORT="\(port)"
+        \(splashKeyLine)export ANTHROPIC_BASE_URL="http://127.0.0.1:\(port)"
+        export ANTHROPIC_AUTH_TOKEN="\(apiKey)"
+        export OPENAI_BASE_URL="http://127.0.0.1:\(port)/v1"
+        export OPENAI_API_KEY="\(apiKey)"
+        export CUSTOM_BASE_URL="http://127.0.0.1:\(port)/v1"
+        exec "\(execPath)" "\(agent)" --port "\(port)"
+        """
+    }
+
     /// Asegura que el puente Gemini -> Splash esté instalado y escuchando en localhost:8006.
     @discardableResult
     public func ensureGeminiSplashBridgeRunning(splashPort: Int, bridgePort: Int = 8006) -> Int {
@@ -2748,31 +2765,49 @@ public class SplashService: ObservableObject {
         }
         try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: destScript.path)
         
-        // Si ya hay un proceso escuchando en bridgePort, reutilizarlo
+        let bridgeSignature = "\(splashPort):\(sanitizedApiKey)"
+        // Si ya hay un proceso escuchando en bridgePort, reutilizarlo salvo que haya cambiado puerto o API Key
         let check = CommandRunner.run("/usr/sbin/lsof", ["-tiTCP:\(bridgePort)", "-sTCP:LISTEN"])
         if check.succeeded && !check.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return bridgePort
+            if lastBridgeSignature == bridgeSignature {
+                return bridgePort
+            }
+            let pids = check.output
+                .split(whereSeparator: \.isNewline)
+                .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { Int($0) != nil }
+            for pid in pids {
+                _ = CommandRunner.run("/bin/kill", [pid])
+            }
         }
-        
+        lastBridgeSignature = bridgeSignature
+
         let logFile = logsDir.appendingPathComponent("gemini_bridge.log").path
-        let launchCmd = "SPLASH_BASE_URL=\"http://127.0.0.1:\(splashPort)/v1\" SPLASH_MODEL=\"auto\" BRIDGE_PORT=\"\(bridgePort)\" nohup /usr/bin/python3 \"\(destScript.path)\" > \"\(logFile)\" 2>&1 &"
+        let launchCmd = "SPLASH_BASE_URL=\"http://127.0.0.1:\(splashPort)/v1\" SPLASH_MODEL=\"auto\" SPLASH_API_KEY=\"\(sanitizedApiKey)\" BRIDGE_PORT=\"\(bridgePort)\" nohup /usr/bin/python3 \"\(destScript.path)\" > \"\(logFile)\" 2>&1 &"
         _ = CommandRunner.run("/bin/bash", ["-c", launchCmd])
         return bridgePort
     }
     
+    private var lastBridgeSignature: String? = nil
+
     private static let embeddedGeminiBridgeScript = #"""
 #!/usr/bin/env python3
 from __future__ import annotations
 import http.server, json, os, urllib.error, urllib.request
 SPLASH_BASE = os.environ.get("SPLASH_BASE_URL", "http://127.0.0.1:8005/v1").rstrip("/")
 SPLASH_MODEL = os.environ.get("SPLASH_MODEL", "auto")
+SPLASH_API_KEY = os.environ.get("SPLASH_API_KEY", "").strip()
 LISTEN_HOST = os.environ.get("BRIDGE_HOST", "127.0.0.1")
 LISTEN_PORT = int(os.environ.get("BRIDGE_PORT", "8006"))
 _NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def _auth_headers(extra=None):
+    h = dict(extra or {})
+    if SPLASH_API_KEY: h["Authorization"] = f"Bearer {SPLASH_API_KEY}"
+    return h
 def resolve_model():
     if SPLASH_MODEL and SPLASH_MODEL.lower() != "auto": return SPLASH_MODEL
     try:
-        with _NO_PROXY.open(urllib.request.Request(f"{SPLASH_BASE}/models"), timeout=2.0) as r:
+        with _NO_PROXY.open(urllib.request.Request(f"{SPLASH_BASE}/models", headers=_auth_headers()), timeout=2.0) as r:
             d = json.loads(r.read().decode("utf-8")).get("data") or []
             if d and d[0].get("id"): return d[0]["id"]
     except Exception: pass
@@ -2812,7 +2847,7 @@ class H(http.server.BaseHTTPRequestHandler):
         payload = {"model": resolve_model(), "messages": msgs, "stream": is_sse}
         tools = [{"type":"function","function":{"name":fd.get("name",""),"description":fd.get("description",""),"parameters":fd.get("parameters") or fd.get("parametersJsonSchema") or {"type":"object","properties":{}}}} for t in (body.get("tools") or []) for fd in (t.get("functionDeclarations") or [])]
         if tools: payload["tools"] = tools
-        req = urllib.request.Request(f"{SPLASH_BASE}/chat/completions", data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST")
+        req = urllib.request.Request(f"{SPLASH_BASE}/chat/completions", data=json.dumps(payload).encode(), headers=_auth_headers({"Content-Type": "application/json"}), method="POST")
         try:
             if is_sse:
                 self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Connection", "close"); self.end_headers()

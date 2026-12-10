@@ -69,4 +69,27 @@ final class AgentLaunchTests: XCTestCase {
             XCTAssertTrue(service.isAgentInstalled(agent: "dsh"), "Debe detectar /Applications/DeepSeek Harness.app cuando está instalada")
         }
     }
+
+    @MainActor
+    func testAgentLaunchScriptPropagatesApiKeyWhenConfigured() {
+        let service = SplashService()
+        let original = service.serverApiKey
+        defer { service.serverApiKey = original }
+
+        service.serverApiKey = "sk-splash-abc123;rm -rf"
+        XCTAssertEqual(service.sanitizedApiKey, "sk-splash-abc123rm-rf")
+        XCTAssertEqual(service.effectiveClientApiKey, "sk-splash-abc123rm-rf")
+
+        let script = service.agentLaunchScriptBody(agent: "hermes", port: 8005, splashPath: "/opt/homebrew/bin/splash")
+        XCTAssertTrue(script.contains("export SPLASH_API_KEY=\"sk-splash-abc123rm-rf\""))
+        XCTAssertTrue(script.contains("export OPENAI_API_KEY=\"sk-splash-abc123rm-rf\""))
+        XCTAssertTrue(script.contains("export ANTHROPIC_AUTH_TOKEN=\"sk-splash-abc123rm-rf\""))
+        XCTAssertTrue(script.contains("exec \"/opt/homebrew/bin/splash\" \"hermes\" --port \"8005\""))
+
+        service.serverApiKey = ""
+        XCTAssertEqual(service.effectiveClientApiKey, "splash")
+        let openScript = service.agentLaunchScriptBody(agent: "claude", port: 8005, splashPath: "/opt/homebrew/bin/splash")
+        XCTAssertFalse(openScript.contains("SPLASH_API_KEY"))
+        XCTAssertTrue(openScript.contains("export ANTHROPIC_AUTH_TOKEN=\"splash\""))
+    }
 }

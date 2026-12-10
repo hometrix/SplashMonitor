@@ -401,9 +401,9 @@ public struct ConnectedAppsView: View {
                         "npx @deepseek-ai/dsh web",
                         tr(es: "2. En Settings → Models → Custom model API:", en: "2. In Settings → Models → Custom model API:"),
                         "Base URL: http://\(host):\(service.activePort)/v1",
-                        tr(es: "3. Protocol: openai-completions | API Key: splash", en: "3. Protocol: openai-completions | API Key: splash")
+                        tr(es: "3. Protocol: openai-completions | API Key: \(service.effectiveClientApiKey)", en: "3. Protocol: openai-completions | API Key: \(service.effectiveClientApiKey)")
                     ],
-                    copyText: "export OPENAI_BASE_URL=\"http://\(host):\(service.activePort)/v1\"\nexport OPENAI_API_KEY=\"splash\"\nnpx @deepseek-ai/dsh web"
+                    copyText: "export OPENAI_BASE_URL=\"http://\(host):\(service.activePort)/v1\"\nexport OPENAI_API_KEY=\"\(service.effectiveClientApiKey)\"\nnpx @deepseek-ai/dsh web"
                 )
                 
                 IntegrationGuideCard(
@@ -432,11 +432,11 @@ public struct ConnectedAppsView: View {
                     steps: [
                         tr(es: "1. En tu archivo .env o configuración de Hermes:", en: "1. In your Hermes .env or configuration:"),
                         "OPENAI_BASE_URL=\"http://\(host):\(service.activePort)/v1\"",
-                        "OPENAI_API_KEY=\"splash\"",
+                        "OPENAI_API_KEY=\"\(service.effectiveClientApiKey)\"",
                         tr(es: "2. Modelo activo en Splash:", en: "2. Active model in Splash:"),
                         service.activeModel.isEmpty ? "mlx-community/Qwen3.8-27B-4bit" : service.activeModel
                     ],
-                    copyText: "export OPENAI_BASE_URL=\"http://\(host):\(service.activePort)/v1\"\nexport OPENAI_API_KEY=\"splash\""
+                    copyText: "export OPENAI_BASE_URL=\"http://\(host):\(service.activePort)/v1\"\nexport OPENAI_API_KEY=\"\(service.effectiveClientApiKey)\""
                 )
             }
         }

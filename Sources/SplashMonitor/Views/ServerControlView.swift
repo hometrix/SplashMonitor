@@ -1356,7 +1356,7 @@ public struct ServerControlView: View {
                     icon: "sparkles",
                     command: "chatgpt",
                     subtitle: "open -a ChatGPT",
-                    copyCommand: "OPENAI_BASE_URL=\"http://127.0.0.1:\(port)/v1\" OPENAI_API_KEY=\"splash\" open -a ChatGPT",
+                    copyCommand: "OPENAI_BASE_URL=\"http://127.0.0.1:\(port)/v1\" OPENAI_API_KEY=\"\(service.effectiveClientApiKey)\" open -a ChatGPT",
                     isInstalled: service.isAgentInstalled(agent: "chatgpt"),
                     isServerRunning: service.isRunning,
                     onCopy: { cmd in copyToClipboard(cmd); showCopied(tr(es: "¡Comando ChatGPT copiado!", en: "ChatGPT command copied!")) }
@@ -1368,7 +1368,7 @@ public struct ServerControlView: View {
                     name: "OpenCode",
                     icon: "chevron.left.forwardslash.chevron.right",
                     command: "opencode",
-                    copyCommand: "splash opencode --port \(port)",
+                    copyCommand: "\(service.sanitizedApiKey.isEmpty ? "" : "SPLASH_API_KEY=\"\(service.sanitizedApiKey)\" ")splash opencode --port \(port)",
                     isInstalled: service.isAgentInstalled(agent: "opencode"),
                     isServerRunning: service.isRunning,
                     onCopy: { cmd in copyToClipboard(cmd); showCopied(tr(es: "¡Comando OpenCode copiado!", en: "OpenCode command copied!")) }
@@ -1380,7 +1380,7 @@ public struct ServerControlView: View {
                     name: "Codex",
                     icon: "terminal",
                     command: "codex",
-                    copyCommand: "splash codex --port \(port)",
+                    copyCommand: "\(service.sanitizedApiKey.isEmpty ? "" : "SPLASH_API_KEY=\"\(service.sanitizedApiKey)\" ")splash codex --port \(port)",
                     isInstalled: service.isAgentInstalled(agent: "codex"),
                     isServerRunning: service.isRunning,
                     onCopy: { cmd in copyToClipboard(cmd); showCopied(tr(es: "¡Comando Codex copiado!", en: "Codex command copied!")) }
@@ -1392,7 +1392,7 @@ public struct ServerControlView: View {
                     name: "Hermes",
                     icon: "bolt.horizontal",
                     command: "hermes",
-                    copyCommand: "splash hermes --port \(port)",
+                    copyCommand: "\(service.sanitizedApiKey.isEmpty ? "" : "SPLASH_API_KEY=\"\(service.sanitizedApiKey)\" ")splash hermes --port \(port)",
                     isInstalled: service.isAgentInstalled(agent: "hermes"),
                     isServerRunning: service.isRunning,
                     onCopy: { cmd in copyToClipboard(cmd); showCopied(tr(es: "¡Comando Hermes copiado!", en: "Hermes command copied!")) }
@@ -1405,7 +1405,7 @@ public struct ServerControlView: View {
                     icon: "character.cursor.ibeam",
                     command: "pi",
                     subtitle: "splash pi",
-                    copyCommand: "splash pi --port \(port)",
+                    copyCommand: "\(service.sanitizedApiKey.isEmpty ? "" : "SPLASH_API_KEY=\"\(service.sanitizedApiKey)\" ")splash pi --port \(port)",
                     isInstalled: service.isAgentInstalled(agent: "pi"),
                     isServerRunning: service.isRunning,
                     onCopy: { cmd in copyToClipboard(cmd); showCopied(tr(es: "¡Comando Pi copiado!", en: "Pi command copied!")) }
@@ -1418,7 +1418,7 @@ public struct ServerControlView: View {
                     icon: "cpu.fill",
                     command: "dsh",
                     subtitle: "OPENAI_BASE_URL=... dsh",
-                    copyCommand: "OPENAI_BASE_URL=\"http://127.0.0.1:\(port)/v1\" OPENAI_API_KEY=\"splash\" dsh web",
+                    copyCommand: "OPENAI_BASE_URL=\"http://127.0.0.1:\(port)/v1\" OPENAI_API_KEY=\"\(service.effectiveClientApiKey)\" dsh web",
                     isInstalled: service.isAgentInstalled(agent: "dsh"),
                     isServerRunning: service.isRunning,
                     onCopy: { cmd in copyToClipboard(cmd); showCopied(tr(es: "¡Comando dsh copiado!", en: "dsh command copied!")) }

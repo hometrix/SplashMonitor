@@ -92,6 +92,16 @@ public final class ModelDiagnosticService: ObservableObject {
         ]
     }
     
+    private func makeAuthorizedRequest(url: URL) -> URLRequest {
+        var req = URLRequest(url: url)
+        let apiKey = SplashService.shared.sanitizedApiKey
+        if !apiKey.isEmpty {
+            req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+            req.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+        }
+        return req
+    }
+
     private func updateSmokeTest(id: String, status: CheckStatus) {
         if let idx = smokeTestResults.firstIndex(where: { $0.id == id }) {
             smokeTestResults[idx].status = status
@@ -112,7 +122,7 @@ public final class ModelDiagnosticService: ObservableObject {
         let t0 = CFAbsoluteTimeGetCurrent()
         if let healthUrl = URL(string: "\(baseUrl)/health") {
             do {
-                var req = URLRequest(url: healthUrl)
+                var req = makeAuthorizedRequest(url: healthUrl)
                 req.timeoutInterval = 3.0
                 let (_, response) = try await session.data(for: req)
                 let elapsed = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
@@ -131,7 +141,7 @@ public final class ModelDiagnosticService: ObservableObject {
         let tReady = CFAbsoluteTimeGetCurrent()
         if let readyUrl = URL(string: "\(baseUrl)/ready") {
             do {
-                var req = URLRequest(url: readyUrl)
+                var req = makeAuthorizedRequest(url: readyUrl)
                 req.timeoutInterval = 4.0
                 let (_, response) = try await session.data(for: req)
                 let elapsed = (CFAbsoluteTimeGetCurrent() - tReady) * 1000.0
@@ -154,7 +164,7 @@ public final class ModelDiagnosticService: ObservableObject {
         let tStatus = CFAbsoluteTimeGetCurrent()
         if let statusUrl = URL(string: "\(baseUrl)/status") {
             do {
-                var req = URLRequest(url: statusUrl)
+                var req = makeAuthorizedRequest(url: statusUrl)
                 req.timeoutInterval = 3.0
                 let (data, response) = try await session.data(for: req)
                 let elapsed = (CFAbsoluteTimeGetCurrent() - tStatus) * 1000.0
@@ -177,7 +187,7 @@ public final class ModelDiagnosticService: ObservableObject {
         let tTpl = CFAbsoluteTimeGetCurrent()
         if let tplUrl = URL(string: "\(baseUrl)/apply-template") {
             do {
-                var req = URLRequest(url: tplUrl)
+                var req = makeAuthorizedRequest(url: tplUrl)
                 req.httpMethod = "POST"
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 req.timeoutInterval = 4.0
@@ -207,7 +217,7 @@ public final class ModelDiagnosticService: ObservableObject {
         let tOAI = CFAbsoluteTimeGetCurrent()
         if let oaiUrl = URL(string: "\(baseUrl)/v1/chat/completions") {
             do {
-                var req = URLRequest(url: oaiUrl)
+                var req = makeAuthorizedRequest(url: oaiUrl)
                 req.httpMethod = "POST"
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 req.timeoutInterval = 10.0
@@ -247,7 +257,7 @@ public final class ModelDiagnosticService: ObservableObject {
         let tAnth = CFAbsoluteTimeGetCurrent()
         if let anthUrl = URL(string: "\(baseUrl)/v1/messages") {
             do {
-                var req = URLRequest(url: anthUrl)
+                var req = makeAuthorizedRequest(url: anthUrl)
                 req.httpMethod = "POST"
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
@@ -282,7 +292,7 @@ public final class ModelDiagnosticService: ObservableObject {
         let tTool = CFAbsoluteTimeGetCurrent()
         if let oaiUrl = URL(string: "\(baseUrl)/v1/chat/completions") {
             do {
-                var req = URLRequest(url: oaiUrl)
+                var req = makeAuthorizedRequest(url: oaiUrl)
                 req.httpMethod = "POST"
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 req.timeoutInterval = 12.0
@@ -406,7 +416,7 @@ public final class ModelDiagnosticService: ObservableObject {
     }
     
     private func executeTimedRequest(url: URL, model: String, prompt: String, maxTokens: Int) async throws -> (tokPerSec: Double, ttftMs: Double, outTok: Int, inTok: Int) {
-        var req = URLRequest(url: url)
+        var req = makeAuthorizedRequest(url: url)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.timeoutInterval = 30.0
@@ -466,7 +476,7 @@ public final class ModelDiagnosticService: ObservableObject {
         do {
             if apiProtocol == "anthropic" {
                 guard let url = URL(string: "\(baseUrl)/v1/messages") else { return }
-                var req = URLRequest(url: url)
+                var req = makeAuthorizedRequest(url: url)
                 req.httpMethod = "POST"
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
@@ -509,7 +519,7 @@ public final class ModelDiagnosticService: ObservableObject {
                 }
             } else {
                 guard let url = URL(string: "\(baseUrl)/v1/chat/completions") else { return }
-                var req = URLRequest(url: url)
+                var req = makeAuthorizedRequest(url: url)
                 req.httpMethod = "POST"
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 req.timeoutInterval = 60.0

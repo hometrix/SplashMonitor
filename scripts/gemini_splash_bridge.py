@@ -14,17 +14,25 @@ import urllib.request
 
 SPLASH_BASE = os.environ.get("SPLASH_BASE_URL", "http://127.0.0.1:8005/v1").rstrip("/")
 SPLASH_MODEL = os.environ.get("SPLASH_MODEL", "auto")
+SPLASH_API_KEY = os.environ.get("SPLASH_API_KEY", "").strip()
 LISTEN_HOST = os.environ.get("BRIDGE_HOST", "127.0.0.1")
 LISTEN_PORT = int(os.environ.get("BRIDGE_PORT", "8006"))
 
 _NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
+def _auth_headers(extra: dict[str, str] | None = None) -> dict[str, str]:
+    headers = dict(extra or {})
+    if SPLASH_API_KEY:
+        headers["Authorization"] = f"Bearer {SPLASH_API_KEY}"
+    return headers
+
+
 def resolve_splash_model() -> str:
     if SPLASH_MODEL and SPLASH_MODEL.lower() != "auto":
         return SPLASH_MODEL
     try:
-        req = urllib.request.Request(f"{SPLASH_BASE}/models", method="GET")
+        req = urllib.request.Request(f"{SPLASH_BASE}/models", headers=_auth_headers(), method="GET")
         with _NO_PROXY_OPENER.open(req, timeout=2.0) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             models = data.get("data") or []
@@ -162,7 +170,7 @@ class BridgeHandler(http.server.BaseHTTPRequestHandler):
         req = urllib.request.Request(
             f"{SPLASH_BASE}/chat/completions",
             data=json.dumps(oai_payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers=_auth_headers({"Content-Type": "application/json"}),
             method="POST",
         )
 
