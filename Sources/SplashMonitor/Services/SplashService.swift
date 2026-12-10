@@ -2510,7 +2510,16 @@ public class SplashService: ObservableObject {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
         config.createsNewApplicationInstance = true
-        config.environment = environment
+        var cleanEnv = environment
+        cleanEnv["HTTP_PROXY"] = ""
+        cleanEnv["HTTPS_PROXY"] = ""
+        cleanEnv["http_proxy"] = ""
+        cleanEnv["https_proxy"] = ""
+        cleanEnv["ALL_PROXY"] = ""
+        cleanEnv["all_proxy"] = ""
+        cleanEnv["NO_PROXY"] = "127.0.0.1,localhost,::1"
+        cleanEnv["no_proxy"] = "127.0.0.1,localhost,::1"
+        config.environment = cleanEnv
         NSWorkspace.shared.openApplication(at: targetURL, configuration: config) { _, error in
             if let error = error {
                 Task { @MainActor in
@@ -2747,6 +2756,9 @@ public class SplashService: ObservableObject {
         let apiKey = effectiveClientApiKey
         let splashKeyLine = sanitizedApiKey.isEmpty ? "" : "export SPLASH_API_KEY=\"\(sanitizedApiKey)\"\n"
         return """
+        unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy
+        export NO_PROXY="127.0.0.1,localhost,::1"
+        export no_proxy="127.0.0.1,localhost,::1"
         export SPLASH_PORT="\(port)"
         \(splashKeyLine)export ANTHROPIC_BASE_URL="http://127.0.0.1:\(port)"
         export ANTHROPIC_AUTH_TOKEN="\(apiKey)"
