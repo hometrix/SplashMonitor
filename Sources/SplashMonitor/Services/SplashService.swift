@@ -2340,6 +2340,7 @@ public class SplashService: ObservableObject {
         var envDict = (json["env"] as? [String: Any]) ?? [:]
         envDict["ANTHROPIC_BASE_URL"] = "http://127.0.0.1:\(port)"
         envDict["ANTHROPIC_AUTH_TOKEN"] = effectiveClientApiKey
+        envDict["ANTHROPIC_API_KEY"] = sanitizedApiKey.isEmpty ? "" : sanitizedApiKey
         envDict["ANTHROPIC_MODEL"] = model
         envDict["ANTHROPIC_DEFAULT_OPUS_MODEL"] = model
         envDict["ANTHROPIC_DEFAULT_SONNET_MODEL"] = model
@@ -2516,12 +2517,20 @@ public class SplashService: ObservableObject {
             ].first(where: { FileManager.default.fileExists(atPath: $0.path) })
             
             if let targetURL = appURL {
+                // Si Claude.app ya está corriendo, cerrarlo primero para que herede las nuevas variables de entorno
+                let runningClaude = NSRunningApplication.runningApplications(withBundleIdentifier: "com.anthropic.claudefordesktop")
+                for app in runningClaude {
+                    app.terminate()
+                }
                 let config = NSWorkspace.OpenConfiguration()
                 config.activates = true
+                config.createsNewApplicationInstance = true
                 config.environment = [
                     "SPLASH_PORT": "\(port)",
+                    "SPLASH_API_KEY": sanitizedApiKey,
                     "ANTHROPIC_BASE_URL": "http://127.0.0.1:\(port)",
                     "ANTHROPIC_AUTH_TOKEN": effectiveClientApiKey,
+                    "ANTHROPIC_API_KEY": sanitizedApiKey.isEmpty ? "" : sanitizedApiKey,
                     "ANTHROPIC_MODEL": targetModel,
                     "ANTHROPIC_DEFAULT_OPUS_MODEL": targetModel,
                     "ANTHROPIC_DEFAULT_SONNET_MODEL": targetModel,
