@@ -31,6 +31,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           prerelease: true
+          generate_release_notes: true
+          body: |
+            ### ⚠️ macOS Gatekeeper (Ad-hoc Signed Build)
+            Because this open-source build is ad-hoc signed (not notarized with an Apple Developer ID), macOS may block the downloaded DMG. To open it:
+            ```bash
+            xattr -cr ~/Downloads/SplashMonitor*.dmg
+            ```
+            *(Or go to **System Settings → Privacy & Security → Open Anyway**, or install via Homebrew: `brew tap hometrix/splashmonitor && brew install --cask splash-monitor`.)*
           files: |
             *.dmg
             SHA256SUMS
