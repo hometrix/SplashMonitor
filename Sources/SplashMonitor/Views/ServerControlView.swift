@@ -916,6 +916,78 @@ public struct ServerControlView: View {
                 
                 Divider()
                     .frame(height: 14)
+
+                // Selector Formato KV Cache (--kv-format)
+                Menu {
+                    ForEach(["auto", "nvfp4", "int8", "bf16"], id: \.self) { fmt in
+                        Button {
+                            service.kvFormat = fmt
+                        } label: {
+                            HStack {
+                                Text(fmt == "nvfp4" ? "NVFP4 (Qwen4 Nativo)" : fmt.uppercased())
+                                if service.kvFormat.lowercased() == fmt { Image(systemName: "checkmark") }
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "memorychip")
+                            .font(.system(size: 10))
+                            .foregroundColor(service.kvFormat == "nvfp4" ? .cyan : .secondary)
+                        Text("KV: \(service.kvFormat.uppercased())")
+                            .font(.system(size: 10, design: .monospaced))
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(Color.secondary.opacity(0.08))
+                    .cornerRadius(5)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help(tr(
+                    es: "Formato de cuantización del KV Cache (--kv-format). NVFP4 es nativo para Qwen4 QSA y reduce la RAM de contexto a la mitad.",
+                    en: "KV Cache quantization format (--kv-format). NVFP4 is native to Qwen4 QSA and halves context memory."
+                ))
+
+                Divider()
+                    .frame(height: 14)
+
+                // Selector Esfuerzo de Razonamiento (--default-reasoning-effort)
+                Menu {
+                    ForEach(["auto", "low", "high", "xhigh", "none"], id: \.self) { effort in
+                        Button {
+                            service.defaultReasoningEffort = effort
+                        } label: {
+                            HStack {
+                                Text(effort == "low" ? "Low (Óptimo)" : effort.capitalized)
+                                if service.defaultReasoningEffort.lowercased() == effort { Image(systemName: "checkmark") }
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "brain")
+                            .font(.system(size: 10))
+                            .foregroundColor(service.defaultReasoningEffort == "low" ? .green : .secondary)
+                        Text("Effort: \(service.defaultReasoningEffort.capitalized)")
+                            .font(.system(size: 10, design: .monospaced))
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(Color.secondary.opacity(0.08))
+                    .cornerRadius(5)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help(tr(
+                    es: "Esfuerzo de razonamiento por defecto (--default-reasoning-effort). 'Low' equilibra precisión en agentes sin la verbosidad extrema de 'High/XHigh'.",
+                    en: "Default reasoning effort (--default-reasoning-effort). 'Low' balances agent accuracy without the extreme verbosity of 'High/XHigh'."
+                ))
+
+                Divider()
+                    .frame(height: 14)
                 
                 // Toggle Caché SSD Persistente (--persistent-cache)
                 Toggle(isOn: $service.persistentCache) {

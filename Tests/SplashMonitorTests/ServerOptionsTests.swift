@@ -409,6 +409,10 @@ final class ServerOptionsTests: XCTestCase {
         XCTAssertEqual(service.stateFormat, "bf16")
         XCTAssertEqual(service.thinkingTokenBudget, "8K")
         XCTAssertTrue(service.persistentCache)
+        XCTAssertEqual(service.kvFormat, "nvfp4")
+        XCTAssertEqual(service.defaultReasoningEffort, "low")
+        XCTAssertEqual(service.samplingPreset, SamplingPreset.thinkingPrecise.rawValue)
+        XCTAssertEqual(service.samplingTemperature, 0.6)
         XCTAssertEqual(service.maxContext, "128K")
         XCTAssertEqual(service.idleRelease, "off")
         XCTAssertFalse(service.languageOnly)
@@ -463,6 +467,23 @@ final class ServerOptionsTests: XCTestCase {
         XCTAssertTrue(cmd.contains("--expert-memory \"12g\""), "Debe inyectar --expert-memory 12g: \(cmd)")
         XCTAssertTrue(cmd.contains("🎯 Verificación: Todas las filas (--verify-rows all)"), "El banner debe incluir la verificación: \(cmd)")
         XCTAssertTrue(cmd.contains("🧠 Memoria Expertos MoE: 12g"), "El banner debe incluir la memoria de expertos: \(cmd)")
+    }
+
+    func testServerLaunchWithKvFormatNvfp4AndReasoningEffortLow() async throws {
+        let dir = try TempDirectory()
+        let (service, capturedCommand) = makeService(directory: dir.url)
+        service.kvFormat = "nvfp4"
+        service.defaultReasoningEffort = "low"
+
+        service.startServer(model: "mlx-community/Qwen4-35B-A3B-4bit", port: testPort)
+
+        guard let cmd = try await waitForCommand(capturedCommand) else {
+            XCTFail("No command captured")
+            return
+        }
+
+        XCTAssertTrue(cmd.contains("--kv-format \"nvfp4\""), "Debe inyectar --kv-format nvfp4: \(cmd)")
+        XCTAssertTrue(cmd.contains("--default-reasoning-effort \"low\""), "Debe inyectar --default-reasoning-effort low: \(cmd)")
     }
     
     func testServerLaunchFiltersOutFilePathsFromServedModelNameAliases() async throws {

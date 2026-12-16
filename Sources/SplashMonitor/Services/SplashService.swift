@@ -117,6 +117,10 @@ public class SplashService: ObservableObject {
     @AppStorage("verifyRows") public var verifyRows: String = "auto" // "auto" | "all"
     @AppStorage("expertMemory") public var expertMemory: String = "auto" // "auto", "off", "4G", "8G", "12G", "16G", "24G"
 
+    // Splash 1.8.x Qwen4 Optimal Settings (--kv-format, --default-reasoning-effort)
+    @AppStorage("kvFormat") public var kvFormat: String = "auto" // "auto", "nvfp4", "int8", "bf16"
+    @AppStorage("defaultReasoningEffort") public var defaultReasoningEffort: String = "auto" // "auto", "none", "low", "high", "xhigh"
+
     // Splash 1.7.x Sampling Defaults (--sampling-default)
     @AppStorage("samplingPreset") public var samplingPreset: String = SamplingPreset.automatic.rawValue
     @AppStorage("samplingTemperature") public var samplingTemperature: Double = 0.6
@@ -190,6 +194,9 @@ public class SplashService: ObservableObject {
         self.maxMemory = "auto"
         self.verifyRows = "auto"
         self.expertMemory = "auto"
+        self.kvFormat = "nvfp4"
+        self.defaultReasoningEffort = "low"
+        self.applySamplingPreset(.thinkingPrecise)
         
         // 2. Red, Puerto y Dominios
         self.lastUsedPort = 8005
@@ -213,6 +220,14 @@ public class SplashService: ObservableObject {
         defaults.set("auto", forKey: "maxMemory")
         defaults.set("auto", forKey: "verifyRows")
         defaults.set("auto", forKey: "expertMemory")
+        defaults.set("nvfp4", forKey: "kvFormat")
+        defaults.set("low", forKey: "defaultReasoningEffort")
+        defaults.set(SamplingPreset.thinkingPrecise.rawValue, forKey: "samplingPreset")
+        defaults.set(0.6, forKey: "samplingTemperature")
+        defaults.set(0.95, forKey: "samplingTopP")
+        defaults.set(20, forKey: "samplingTopK")
+        defaults.set(0.0, forKey: "samplingMinP")
+        defaults.set(0.0, forKey: "samplingPresencePenalty")
         defaults.set(8005, forKey: "lastUsedPort")
         defaults.set(true, forKey: "listenOnAllInterfaces")
         defaults.set("jmgrepdevsrl.duckdns.org", forKey: "allowedHosts")
@@ -2047,6 +2062,18 @@ public class SplashService: ObservableObject {
             if trimmedState == "bf16" {
                 stateFormatFlag = "--state-format \"bf16\""
             }
+
+            var kvFormatFlag = ""
+            let trimmedKv = self.kvFormat.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if ["nvfp4", "int8", "bf16"].contains(trimmedKv) {
+                kvFormatFlag = "--kv-format \"\(trimmedKv)\""
+            }
+
+            var reasoningEffortFlag = ""
+            let trimmedEffort = self.defaultReasoningEffort.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if ["none", "off", "low", "high", "xhigh"].contains(trimmedEffort) {
+                reasoningEffortFlag = "--default-reasoning-effort \"\(trimmedEffort)\""
+            }
             
             var thinkingBudgetFlag = ""
             let trimmedThinking = self.thinkingTokenBudget.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -2091,7 +2118,7 @@ public class SplashService: ObservableObject {
             let trimmedApiKey = self.sanitizedApiKey
             let apiKeyFlag = trimmedApiKey.isEmpty ? "" : "--api-key \"\(trimmedApiKey)\""
             let samplingFlag = self.currentSamplingValues?.cliString() ?? ""
-            let extraOptions = [hostFlag, allowedHostFlags, allowedOriginFlags, apiKeyFlag, contextFlag, idleReleaseFlag, maxMemoryFlag, languageFlag, stateFormatFlag, thinkingBudgetFlag, persistentCacheFlag, verifyRowsFlag, expertMemoryFlag, samplingFlag, customFlagsString].filter { !$0.isEmpty }.joined(separator: " ")
+            let extraOptions = [hostFlag, allowedHostFlags, allowedOriginFlags, apiKeyFlag, contextFlag, idleReleaseFlag, maxMemoryFlag, languageFlag, stateFormatFlag, kvFormatFlag, reasoningEffortFlag, thinkingBudgetFlag, persistentCacheFlag, verifyRowsFlag, expertMemoryFlag, samplingFlag, customFlagsString].filter { !$0.isEmpty }.joined(separator: " ")
             let effectiveLaunchModel = ModelIDValidator.launchModelId(validatedModel)
             let runCmd = "\"\(splashPath)\" serve --model \"\(effectiveLaunchModel)\" --port \"\(port)\" \(extraOptions) \(aliasFlags)"
             
