@@ -103,6 +103,9 @@ public class SplashService: ObservableObject {
     @AppStorage("allowedHosts") public var allowedHosts: String = ""
     @AppStorage("allowedOrigins") public var allowedOrigins: String = "*"
     @AppStorage("serverApiKey") public var serverApiKey: String = ""
+    @AppStorage("autoSyncShellEnv") public var autoSyncShellEnv: Bool = true
+    @Published public var activeServerApiKey: String = ""
+    @Published public var apiKeyLaunchWarning: String? = nil
     @AppStorage("languageOnly") public var languageOnly: Bool = false
     @AppStorage("customServerFlags") public var customServerFlags: String = ""
     /// JSON `{"<id de modelo>": "<flags>"}`; ver `PerModelServerFlags`.
@@ -146,8 +149,19 @@ public class SplashService: ObservableObject {
             .filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == "." }
     }
 
+    /// Clave real que deben usar los clientes: si el servidor está activo, usa la
+    /// clave con la que arrancó (`activeServerApiKey`) para evitar errores 401 por
+    /// cambios pendientes en el campo de texto.
+    public var runtimeClientApiKey: String {
+        isRunning ? activeServerApiKey : sanitizedApiKey
+    }
+
+    public var hasPendingApiKeyChange: Bool {
+        isRunning && sanitizedApiKey != activeServerApiKey
+    }
+
     public var effectiveClientApiKey: String {
-        let key = sanitizedApiKey
+        let key = runtimeClientApiKey
         return key.isEmpty ? "splash" : key
     }
 
@@ -163,7 +177,39 @@ public class SplashService: ObservableObject {
     public func generateAndSetApiKey() -> String {
         let key = Self.generateRandomApiKey()
         self.serverApiKey = key
+        if !isRunning {
+            syncApiKeyToClients(apiKey: key, port: activePort)
+        }
         return key
+    }
+
+    /// Sincroniza la API Key hacia `~/.hermes/profiles/splash-<port>/.env` y
+    /// `~/.config/splash/env` (y `~/.zshrc` si `autoSyncShellEnv` está activo).
+    public func syncApiKeyToClients(apiKey: String, port: Int) {
+        guard dataDirectoryRoot == nil else { return }
+        _ = SplashApiKeySync.syncHermesProfileEnv(port: port, apiKey: apiKey)
+        _ = SplashApiKeySync.writeSplashShellEnv(apiKey: apiKey)
+        if autoSyncShellEnv {
+            _ = SplashApiKeySync.ensureShellRcSourcesSplashEnv()
+        }
+    }
+
+    /// Verifica si el servidor activo en `port` acepta `apiKey` (detecta 401 antes de abrir Terminal).
+    public static func verifyServerAuth(port: Int, apiKey: String) async -> Bool {
+        guard let url = URL(string: "http://127.0.0.1:\(port)/v1/models") else { return true }
+        var req = URLRequest(url: url, timeoutInterval: 1.5)
+        if !apiKey.isEmpty {
+            req.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        }
+        do {
+            let (_, response) = try await URLSession.shared.data(for: req)
+            if let http = response as? HTTPURLResponse, http.statusCode == 401 || http.statusCode == 403 {
+                return false
+            }
+            return true
+        } catch {
+            return true
+        }
     }
 
     public func applySamplingPreset(_ preset: SamplingPreset) {
@@ -384,6 +430,17 @@ public class SplashService: ObservableObject {
             .appendingPathComponent("Library/Application Support/Splash")
 
         self.activePort = lastUsedPort
+        if dataDirectoryRoot == nil {
+            let scriptURL = self.dataDirectory.appendingPathComponent("start_splash.command")
+            if let script = try? String(contentsOf: scriptURL, encoding: .utf8),
+               let parsedKey = SplashApiKeySync.parseApiKeyFromStartScript(script) {
+                self.activeServerApiKey = parsedKey
+            } else {
+                self.activeServerApiKey = self.sanitizedApiKey
+            }
+        } else {
+            self.activeServerApiKey = self.sanitizedApiKey
+        }
         checkDependencies()
         startPolling()
         refreshInstalledModels()
@@ -2116,6 +2173,9 @@ public class SplashService: ObservableObject {
             let customFlagsEcho = customFlagsString.isEmpty ? "" : "\necho \"🛠️ Flags CLI:  \(customFlagsString)\""
             
             let trimmedApiKey = self.sanitizedApiKey
+            self.activeServerApiKey = trimmedApiKey
+            self.apiKeyLaunchWarning = nil
+            self.syncApiKeyToClients(apiKey: trimmedApiKey, port: port)
             let apiKeyFlag = trimmedApiKey.isEmpty ? "" : "--api-key \"\(trimmedApiKey)\""
             let samplingFlag = self.currentSamplingValues?.cliString() ?? ""
             let extraOptions = [hostFlag, allowedHostFlags, allowedOriginFlags, apiKeyFlag, contextFlag, idleReleaseFlag, maxMemoryFlag, languageFlag, stateFormatFlag, kvFormatFlag, reasoningEffortFlag, thinkingBudgetFlag, persistentCacheFlag, verifyRowsFlag, expertMemoryFlag, samplingFlag, customFlagsString].filter { !$0.isEmpty }.joined(separator: " ")
@@ -2619,10 +2679,10 @@ public class SplashService: ObservableObject {
                     displayName: "Claude Cowork",
                     environment: [
                         "SPLASH_PORT": "\(port)",
-                        "SPLASH_API_KEY": sanitizedApiKey,
+                        "SPLASH_API_KEY": runtimeClientApiKey,
                         "ANTHROPIC_BASE_URL": "http://127.0.0.1:\(port)",
                         "ANTHROPIC_AUTH_TOKEN": effectiveClientApiKey,
-                        "ANTHROPIC_API_KEY": sanitizedApiKey.isEmpty ? "" : sanitizedApiKey,
+                        "ANTHROPIC_API_KEY": runtimeClientApiKey.isEmpty ? "" : runtimeClientApiKey,
                         "ANTHROPIC_MODEL": targetModel,
                         "ANTHROPIC_DEFAULT_OPUS_MODEL": targetModel,
                         "ANTHROPIC_DEFAULT_SONNET_MODEL": targetModel,
@@ -2781,7 +2841,8 @@ public class SplashService: ObservableObject {
             echo "==============================================="
             echo ""
             export SPLASH_PORT="\(port)"
-            export GEMINI_API_KEY="splash"
+            \(runtimeClientApiKey.isEmpty ? "unset SPLASH_API_KEY" : "export SPLASH_API_KEY=\"\(runtimeClientApiKey)\"")
+            export GEMINI_API_KEY="\(effectiveClientApiKey)"
             export GOOGLE_GEMINI_BASE_URL="http://127.0.0.1:\(bridgePort)"
             exec "\(agyExec)" --settings '{"modelProvider":"gemini"}'
             """
@@ -2795,27 +2856,42 @@ public class SplashService: ObservableObject {
         
         let splashPath = splashExecutablePath
         let port = self.activePort
+        let runtimeKey = self.runtimeClientApiKey
         let agentRunCommand = agentLaunchScriptBody(agent: agent, port: port, splashPath: splashPath)
-        
-        let cmd = """
-        echo "🤖 ==============================================="
-        echo "⚡️ Conectando agente \(agent) al servidor Splash..."
-        echo "🔌 Puerto: \(port)"
-        echo "==============================================="
-        echo ""
-        \(agentRunCommand)
-        """
-        runInTerminal(
-            command: cmd,
-            title: "Splash Agent - \(agent)",
-            scriptFileName: "launch_\(agent).command"
-        )
+
+        Task {
+            if self.isRunning {
+                let authOK = await Self.verifyServerAuth(port: port, apiKey: runtimeKey)
+                await MainActor.run {
+                    self.apiKeyLaunchWarning = authOK
+                        ? nil
+                        : "El servidor en el puerto \(port) rechazó la API Key (HTTP 401). Pulsa Apply & Restart para sincronizarla."
+                }
+                if !authOK { return }
+            }
+            await MainActor.run {
+                let cmd = """
+                echo "🤖 ==============================================="
+                echo "⚡️ Conectando agente \(agent) al servidor Splash..."
+                echo "🔌 Puerto: \(port)"
+                echo "==============================================="
+                echo ""
+                \(agentRunCommand)
+                """
+                self.runInTerminal(
+                    command: cmd,
+                    title: "Splash Agent - \(agent)",
+                    scriptFileName: "launch_\(agent).command"
+                )
+            }
+        }
     }
     
     public func agentLaunchScriptBody(agent: String, port: Int, splashPath: String? = nil) -> String {
         let execPath = splashPath ?? splashExecutablePath
+        let runtimeKey = runtimeClientApiKey
         let apiKey = effectiveClientApiKey
-        let splashKeyLine = sanitizedApiKey.isEmpty ? "" : "export SPLASH_API_KEY=\"\(sanitizedApiKey)\"\n"
+        let splashKeyLine = runtimeKey.isEmpty ? "unset SPLASH_API_KEY\n" : "export SPLASH_API_KEY=\"\(runtimeKey)\"\n"
         return """
         unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy
         export NO_PROXY="127.0.0.1,localhost,::1"
@@ -2851,7 +2927,7 @@ public class SplashService: ObservableObject {
         }
         try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: destScript.path)
         
-        let bridgeSignature = "\(splashPort):\(sanitizedApiKey)"
+        let bridgeSignature = "\(splashPort):\(runtimeClientApiKey)"
         // Si ya hay un proceso escuchando en bridgePort, reutilizarlo salvo que haya cambiado puerto o API Key
         let check = CommandRunner.run("/usr/sbin/lsof", ["-tiTCP:\(bridgePort)", "-sTCP:LISTEN"])
         if check.succeeded && !check.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -2869,7 +2945,7 @@ public class SplashService: ObservableObject {
         lastBridgeSignature = bridgeSignature
 
         let logFile = logsDir.appendingPathComponent("gemini_bridge.log").path
-        let launchCmd = "SPLASH_BASE_URL=\"http://127.0.0.1:\(splashPort)/v1\" SPLASH_MODEL=\"auto\" SPLASH_API_KEY=\"\(sanitizedApiKey)\" BRIDGE_PORT=\"\(bridgePort)\" nohup /usr/bin/python3 \"\(destScript.path)\" > \"\(logFile)\" 2>&1 &"
+        let launchCmd = "SPLASH_BASE_URL=\"http://127.0.0.1:\(splashPort)/v1\" SPLASH_MODEL=\"auto\" SPLASH_API_KEY=\"\(runtimeClientApiKey)\" BRIDGE_PORT=\"\(bridgePort)\" nohup /usr/bin/python3 \"\(destScript.path)\" > \"\(logFile)\" 2>&1 &"
         _ = CommandRunner.run("/bin/bash", ["-c", launchCmd])
         return bridgePort
     }

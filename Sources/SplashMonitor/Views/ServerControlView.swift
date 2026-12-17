@@ -1332,6 +1332,33 @@ public struct ServerControlView: View {
                 }
             }
 
+            HStack(spacing: 8) {
+                Toggle(
+                    tr(es: "Sincronizar SPLASH_API_KEY en terminal (~/.zshrc y Hermes)", en: "Sync SPLASH_API_KEY to terminal (~/.zshrc & Hermes)"),
+                    isOn: $service.autoSyncShellEnv
+                )
+                .toggleStyle(.checkbox)
+                .font(.system(size: 10))
+                .foregroundColor(.secondary)
+
+                Spacer()
+
+                if service.hasPendingApiKeyChange {
+                    Label(
+                        tr(es: "Clave modificada: pulsa Apply & Restart", en: "Key changed: click Apply & Restart"),
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundColor(.orange)
+                }
+            }
+
+            if let warning = service.apiKeyLaunchWarning {
+                Label(warning, systemImage: "exclamationmark.octagon.fill")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundColor(.red)
+            }
+
             // Preview + Apply button
             HStack(spacing: 8) {
                 Text(service.currentSamplingValues?.cliString() ?? tr(es: "(Sin --sampling-default: usa valores del modelo)", en: "(No --sampling-default: uses model defaults)"))
@@ -1440,7 +1467,7 @@ public struct ServerControlView: View {
                     name: "OpenCode",
                     icon: "chevron.left.forwardslash.chevron.right",
                     command: "opencode",
-                    copyCommand: "\(service.sanitizedApiKey.isEmpty ? "" : "SPLASH_API_KEY=\"\(service.sanitizedApiKey)\" ")splash opencode --port \(port)",
+                    copyCommand: "\(service.runtimeClientApiKey.isEmpty ? "" : "SPLASH_API_KEY=\"\(service.runtimeClientApiKey)\" ")splash opencode --port \(port)",
                     isInstalled: service.isAgentInstalled(agent: "opencode"),
                     isServerRunning: service.isRunning,
                     onCopy: { cmd in copyToClipboard(cmd); showCopied(tr(es: "¡Comando OpenCode copiado!", en: "OpenCode command copied!")) }
@@ -1452,7 +1479,7 @@ public struct ServerControlView: View {
                     name: "Codex",
                     icon: "terminal",
                     command: "codex",
-                    copyCommand: "\(service.sanitizedApiKey.isEmpty ? "" : "SPLASH_API_KEY=\"\(service.sanitizedApiKey)\" ")splash codex --port \(port)",
+                    copyCommand: "\(service.runtimeClientApiKey.isEmpty ? "" : "SPLASH_API_KEY=\"\(service.runtimeClientApiKey)\" ")splash codex --port \(port)",
                     isInstalled: service.isAgentInstalled(agent: "codex"),
                     isServerRunning: service.isRunning,
                     onCopy: { cmd in copyToClipboard(cmd); showCopied(tr(es: "¡Comando Codex copiado!", en: "Codex command copied!")) }
@@ -1464,7 +1491,7 @@ public struct ServerControlView: View {
                     name: "Hermes",
                     icon: "bolt.horizontal",
                     command: "hermes",
-                    copyCommand: "\(service.sanitizedApiKey.isEmpty ? "" : "SPLASH_API_KEY=\"\(service.sanitizedApiKey)\" ")splash hermes --port \(port)",
+                    copyCommand: "\(service.runtimeClientApiKey.isEmpty ? "" : "SPLASH_API_KEY=\"\(service.runtimeClientApiKey)\" ")splash hermes --port \(port)",
                     isInstalled: service.isAgentInstalled(agent: "hermes"),
                     isServerRunning: service.isRunning,
                     onCopy: { cmd in copyToClipboard(cmd); showCopied(tr(es: "¡Comando Hermes copiado!", en: "Hermes command copied!")) }
@@ -1477,7 +1504,7 @@ public struct ServerControlView: View {
                     icon: "character.cursor.ibeam",
                     command: "pi",
                     subtitle: "splash pi",
-                    copyCommand: "\(service.sanitizedApiKey.isEmpty ? "" : "SPLASH_API_KEY=\"\(service.sanitizedApiKey)\" ")splash pi --port \(port)",
+                    copyCommand: "\(service.runtimeClientApiKey.isEmpty ? "" : "SPLASH_API_KEY=\"\(service.runtimeClientApiKey)\" ")splash pi --port \(port)",
                     isInstalled: service.isAgentInstalled(agent: "pi"),
                     isServerRunning: service.isRunning,
                     onCopy: { cmd in copyToClipboard(cmd); showCopied(tr(es: "¡Comando Pi copiado!", en: "Pi command copied!")) }

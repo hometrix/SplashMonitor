@@ -527,6 +527,67 @@ final class ServerOptionsTests: XCTestCase {
         // Pero sí debe incluir los modelos con alias válidos
         XCTAssertTrue(cmd.contains("--served-model-name \"valid-org/valid-model\""), "Debe conservar modelos con formato de repo válido: \(cmd)")
     }
+
+    func testAgentLaunchScriptBodyUsesActiveKeyAndUnsetsWhenEmpty() throws {
+        let dir = try TempDirectory()
+        let (service, _) = makeService(directory: dir.url)
+
+        service.serverApiKey = ""
+        service.activeServerApiKey = ""
+        let emptyBody = service.agentLaunchScriptBody(agent: "hermes", port: 8005, splashPath: "/opt/homebrew/bin/splash")
+        XCTAssertTrue(emptyBody.contains("unset SPLASH_API_KEY"), "Debe limpiar SPLASH_API_KEY cuando está vacía")
+
+        service.serverApiKey = "sk-splash-new-pending"
+        service.activeServerApiKey = "sk-splash-running-active"
+        service.isRunning = true
+        XCTAssertTrue(service.hasPendingApiKeyChange)
+        let activeBody = service.agentLaunchScriptBody(agent: "hermes", port: 8005, splashPath: "/opt/homebrew/bin/splash")
+        XCTAssertTrue(activeBody.contains("export SPLASH_API_KEY=\"sk-splash-running-active\""), "Debe usar activeServerApiKey mientras el servidor corre")
+        XCTAssertFalse(activeBody.contains("sk-splash-new-pending"))
+    }
+
+    func testSplashApiKeySyncUpdatesHermesProfileIdempotently() throws {
+        let dir = try TempDirectory()
+        let profileDir = dir.url.appendingPathComponent(".hermes/profiles/splash-8005")
+        try FileManager.default.createDirectory(at: profileDir, withIntermediateDirectories: true)
+        let envURL = profileDir.appendingPathComponent(".env")
+        try "# Hermes config\nOTHER_VAR=keep_me\n# SPLASH_API_KEY=\n".write(to: envURL, atomically: true, encoding: .utf8)
+
+        XCTAssertTrue(SplashApiKeySync.syncHermesProfileEnv(port: 8005, apiKey: "sk-splash-abc123", homeDirectory: dir.url))
+        XCTAssertTrue(SplashApiKeySync.syncHermesProfileEnv(port: 8005, apiKey: "sk-splash-xyz789", homeDirectory: dir.url))
+
+        let content = try String(contentsOf: envURL, encoding: .utf8)
+        XCTAssertTrue(content.contains("OTHER_VAR=keep_me"))
+        XCTAssertTrue(content.contains("SPLASH_API_KEY=sk-splash-xyz789"))
+        XCTAssertEqual(content.components(separatedBy: "SPLASH_API_KEY=").count - 1, 1)
+    }
+
+    func testSplashApiKeySyncWritesShellEnvAndZshrcIdempotently() throws {
+        let dir = try TempDirectory()
+        XCTAssertTrue(SplashApiKeySync.writeSplashShellEnv(apiKey: "sk-splash-shell1", homeDirectory: dir.url))
+        let envContent = try String(contentsOf: dir.url.appendingPathComponent(".config/splash/env"), encoding: .utf8)
+        XCTAssertTrue(envContent.contains("export SPLASH_API_KEY=\"sk-splash-shell1\""))
+
+        XCTAssertTrue(SplashApiKeySync.writeSplashShellEnv(apiKey: "", homeDirectory: dir.url))
+        let clearedContent = try String(contentsOf: dir.url.appendingPathComponent(".config/splash/env"), encoding: .utf8)
+        XCTAssertTrue(clearedContent.contains("unset SPLASH_API_KEY"))
+
+        let rcURL = dir.url.appendingPathComponent(".zshrc")
+        try "export PATH=\"$HOME/bin:$PATH\"\n".write(to: rcURL, atomically: true, encoding: .utf8)
+        XCTAssertTrue(SplashApiKeySync.ensureShellRcSourcesSplashEnv(rcURL: rcURL))
+        XCTAssertTrue(SplashApiKeySync.ensureShellRcSourcesSplashEnv(rcURL: rcURL))
+        let rcContent = try String(contentsOf: rcURL, encoding: .utf8)
+        XCTAssertEqual(rcContent.components(separatedBy: "# >>> splash-monitor-env >>>").count - 1, 1)
+    }
+
+    func testParseApiKeyFromStartScript() {
+        let script = """
+        #!/bin/bash
+        "/opt/homebrew/bin/splash" serve --model "foo/bar" --port "8005" --api-key "sk-splash-parsed123" --kv-format "nvfp4"
+        """
+        XCTAssertEqual(SplashApiKeySync.parseApiKeyFromStartScript(script), "sk-splash-parsed123")
+        XCTAssertNil(SplashApiKeySync.parseApiKeyFromStartScript("\"/opt/homebrew/bin/splash\" serve --port \"8005\""))
+    }
 }
 
 /// Helper para capturar valores dentro de closures concurrentes en tests
