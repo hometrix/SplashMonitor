@@ -104,8 +104,13 @@ public class SplashService: ObservableObject {
     @AppStorage("allowedOrigins") public var allowedOrigins: String = "*"
     @AppStorage("serverApiKey") public var serverApiKey: String = ""
     @AppStorage("autoSyncShellEnv") public var autoSyncShellEnv: Bool = true
+    @AppStorage("hfDownloadProxy") public var hfDownloadProxy: String = ""
     @Published public var activeServerApiKey: String = ""
     @Published public var apiKeyLaunchWarning: String? = nil
+    @Published public var hasHuggingFaceToken: Bool = false
+    @Published public var lastInstallErrorWasRateLimit: Bool = false
+    @Published public var lastFailedInstallRepoId: String? = nil
+    @Published public var lastFailedInstallLanguageOnly: Bool = false
     @AppStorage("languageOnly") public var languageOnly: Bool = false
     @AppStorage("customServerFlags") public var customServerFlags: String = ""
     /// JSON `{"<id de modelo>": "<flags>"}`; ver `PerModelServerFlags`.
@@ -192,6 +197,19 @@ public class SplashService: ObservableObject {
         if autoSyncShellEnv {
             _ = SplashApiKeySync.ensureShellRcSourcesSplashEnv()
         }
+    }
+
+    /// Verifica si existe un token de Hugging Face (entorno, caché o `~/.zshrc`).
+    public func refreshHuggingFaceTokenStatus() {
+        hasHuggingFaceToken = HFDownloadHelper.resolveToken() != nil
+    }
+
+    /// Guarda o elimina `~/.cache/huggingface/token` y actualiza el estado en la UI.
+    @discardableResult
+    public func saveHuggingFaceToken(_ token: String) -> Bool {
+        let ok = HFDownloadHelper.saveToken(token)
+        refreshHuggingFaceTokenStatus()
+        return ok
     }
 
     /// Verifica si el servidor activo en `port` acepta `apiKey` (detecta 401 antes de abrir Terminal).
@@ -438,6 +456,7 @@ public class SplashService: ObservableObject {
             } else {
                 self.activeServerApiKey = self.sanitizedApiKey
             }
+            refreshHuggingFaceTokenStatus()
         } else {
             self.activeServerApiKey = self.sanitizedApiKey
         }
@@ -1321,10 +1340,12 @@ public class SplashService: ObservableObject {
             installLogs.append("ℹ️ Modo solo lenguaje (--language-only) activado.")
         }
         installSuccess = nil
+        lastInstallErrorWasRateLimit = false
         
         let modelsPath = modelsDirectory.path
         let scriptPath = splashModelsScriptPath
         let pythonPath = splashPythonPath
+        let activeProxy = HFDownloadHelper.sanitizedProxyURL(self.hfDownloadProxy)
         
         Task.detached(priority: .userInitiated) {
             guard !scriptPath.isEmpty, FileManager.default.fileExists(atPath: scriptPath) else {
@@ -1351,12 +1372,12 @@ public class SplashService: ObservableObject {
                 
                 var env = ProcessInfo.processInfo.environment
                 env["PATH"] = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-                if env["HF_TOKEN"] == nil || env["HF_TOKEN"]?.isEmpty == true {
-                    let hfTokenURL = FileManager.default.homeDirectoryForCurrentUser
-                        .appendingPathComponent(".cache/huggingface/token")
-                    if let token = try? String(contentsOf: hfTokenURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines), !token.isEmpty {
-                        env["HF_TOKEN"] = token
-                    }
+                if let resolvedToken = HFDownloadHelper.resolveToken(environment: env) {
+                    env["HF_TOKEN"] = resolvedToken
+                }
+                if let proxy = activeProxy {
+                    env["HTTPS_PROXY"] = proxy
+                    env["ALL_PROXY"] = proxy
                 }
                 process.environment = env
                 
@@ -1517,6 +1538,25 @@ public class SplashService: ObservableObject {
                 }
             }
             
+            if let proxy = activeProxy {
+                let resolvedToken = HFDownloadHelper.resolveToken()
+                do {
+                    try HFDownloadHelper.downloadLFSBlobsWithSplitProxy(
+                        repoId: effectiveRepoId,
+                        proxyURL: proxy,
+                        token: resolvedToken
+                    ) { msg in
+                        Task { @MainActor in
+                            self.installLogs.append(msg)
+                        }
+                    }
+                } catch {
+                    await MainActor.run {
+                        self.installLogs.append("⚠️ Aviso en descarga dividida CDN: \(error.localizedDescription). Continuando con Splash prepare...")
+                    }
+                }
+            }
+
             var (success, logs) = runPrepareProcess(withLanguageOnly: initialLangOnly)
             
             // Auto-fallback: Si falló porque no tiene proyector mmproj y no se había usado languageOnly, reintentar con --language-only
@@ -1535,6 +1575,7 @@ public class SplashService: ObservableObject {
             }
             
             let finalSuccess = success
+            let finalLogs = logs
             await MainActor.run {
                 if self.isInstallCancelled {
                     return
@@ -1543,6 +1584,14 @@ public class SplashService: ObservableObject {
                 self.isInstalling = false
                 self.installSuccess = finalSuccess
                 self.downloadSpeedMBs = 0.0
+                if !finalSuccess {
+                    self.lastInstallErrorWasRateLimit = HFDownloadHelper.isRateLimitError(in: finalLogs)
+                    self.lastFailedInstallRepoId = repoId
+                    self.lastFailedInstallLanguageOnly = initialLangOnly
+                } else {
+                    self.lastInstallErrorWasRateLimit = false
+                    self.lastFailedInstallRepoId = nil
+                }
                 if finalSuccess {
                     self.downloadProgressFraction = 1.0
                     self.downloadPhase = "Instalación completada con éxito"

@@ -13,6 +13,10 @@ public struct ModelManagerView: View {
     @State private var showingDeleteAlert: Bool = false
     @State private var modelToDelete: InstalledSplashModel? = nil
     @State private var copiedLogs: Bool = false
+    @State private var showTokenEditor: Bool = false
+    @State private var hfTokenInput: String = ""
+    @State private var tokenSavedFeedback: Bool = false
+    @State private var showAdvancedProxy: Bool = false
     
     public init(service: SplashService) {
         self.service = service
@@ -386,6 +390,81 @@ public struct ModelManagerView: View {
                 .font(.system(size: 9))
                 .foregroundColor(.secondary)
             }
+
+            Divider()
+
+            // Hugging Face Token status (simple 1-click config)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(service.hasHuggingFaceToken ? Color.green : Color.orange)
+                        .frame(width: 7, height: 7)
+                    Text(service.hasHuggingFaceToken
+                         ? tr(es: "Token de Hugging Face activo", en: "Hugging Face token active")
+                         : tr(es: "Sin Token de Hugging Face (recomendado para evitar límites 429)", en: "No Hugging Face token (recommended to avoid 429 limits)"))
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(service.hasHuggingFaceToken ? .primary : .orange)
+                    Spacer()
+                    Button(showTokenEditor
+                           ? tr(es: "Ocultar", en: "Hide")
+                           : (service.hasHuggingFaceToken ? tr(es: "Cambiar", en: "Change") : tr(es: "Configurar Token", en: "Set Token"))) {
+                        showTokenEditor.toggle()
+                        tokenSavedFeedback = false
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+
+                if showTokenEditor {
+                    HStack(spacing: 6) {
+                        SecureField("hf_...", text: $hfTokenInput)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.system(size: 10, design: .monospaced))
+                        Button(tr(es: "Guardar", en: "Save")) {
+                            let ok = service.saveHuggingFaceToken(hfTokenInput)
+                            if ok {
+                                hfTokenInput = ""
+                                tokenSavedFeedback = true
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        Link(destination: URL(string: "https://huggingface.co/settings/tokens")!) {
+                            Text(tr(es: "Obtener token", en: "Get token"))
+                                .font(.system(size: 10))
+                        }
+                    }
+                    if tokenSavedFeedback {
+                        Text(tr(es: "Token guardado en ~/.cache/huggingface/token", en: "Token saved to ~/.cache/huggingface/token"))
+                            .font(.system(size: 9))
+                            .foregroundColor(.green)
+                    }
+                }
+            }
+
+            // Discreet optional proxy for advanced users
+            DisclosureGroup(
+                tr(es: "Avanzado (Proxy opcional)", en: "Advanced (Optional Proxy)"),
+                isExpanded: $showAdvancedProxy
+            ) {
+                VStack(alignment: .leading, spacing: 4) {
+                    TextField(
+                        "socks5h://127.0.0.1:1080  /  http://host:port",
+                        text: $service.hfDownloadProxy
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 10, design: .monospaced))
+                    Text(tr(
+                        es: "Si se configura, el proxy se usa solo para metadatos y los pesos se descargan directo desde el CDN.",
+                        en: "If set, the proxy is used only for metadata while weights download directly from the CDN."
+                    ))
+                    .font(.system(size: 9))
+                    .foregroundColor(.secondary)
+                }
+                .padding(.top, 4)
+            }
+            .font(.system(size: 10))
+            .foregroundColor(.secondary)
         }
         .padding(10)
         .background(Color(nsColor: .controlBackgroundColor))
@@ -460,6 +539,11 @@ public struct ModelManagerView: View {
             // Gated Repository Help Banner
             if isGatedError {
                 gatedModelHelpBanner
+            }
+
+            // Rate Limit (429) Help Banner
+            if isRateLimitError {
+                rateLimitHelpBanner
             }
             
             // Live Download Telemetry Banner
@@ -573,6 +657,75 @@ public struct ModelManagerView: View {
         service.installLogs.contains { line in
             line.contains("gated repo") || line.contains("Access to model") || line.contains("403") || line.contains("Gated")
         }
+    }
+
+    // MARK: - Rate Limit (429) Guidance
+    private var isRateLimitError: Bool {
+        service.installSuccess == false &&
+        (service.lastInstallErrorWasRateLimit || HFDownloadHelper.isRateLimitError(in: service.installLogs))
+    }
+
+    private var rateLimitHelpBanner: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "exclamationmark.icloud.fill")
+                    .foregroundColor(.orange)
+                    .font(.system(size: 18))
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tr(
+                        es: "Límite temporal de Hugging Face (Error 429)",
+                        en: "Hugging Face temporary rate limit (Error 429)"
+                    ))
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundColor(.white)
+
+                    Text(tr(
+                        es: "Hugging Face limitó temporalmente las descargas desde tu conexión actual. Configura tu Token gratuito de Hugging Face o, si ya lo tienes activo, espera unos minutos o cambia temporalmente de red (ej. datos del móvil o VPN) y pulsa Reintentar.",
+                        en: "Hugging Face temporarily rate-limited downloads from your current connection. Set your free Hugging Face token or, if already active, wait a few minutes or switch networks temporarily (e.g. mobile hotspot or VPN) and click Retry."
+                    ))
+                    .font(.system(size: 10))
+                    .foregroundColor(.white.opacity(0.88))
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer()
+            }
+
+            HStack(spacing: 8) {
+                if !service.hasHuggingFaceToken {
+                    Button {
+                        selectedTab = 2
+                        showTokenEditor = true
+                    } label: {
+                        Label(tr(es: "Configurar Token", en: "Set Token"), systemImage: "key.fill")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.orange)
+                    .controlSize(.small)
+                }
+
+                if let retryRepo = service.lastFailedInstallRepoId ?? targetGatedModelId {
+                    Button {
+                        service.installModel(repoId: retryRepo, languageOnly: service.lastFailedInstallLanguageOnly)
+                    } label: {
+                        Label(tr(es: "Reintentar", en: "Retry"), systemImage: "arrow.clockwise")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(service.isInstalling)
+                }
+            }
+        }
+        .padding(10)
+        .background(Color.orange.opacity(0.22))
+        .overlay(
+            RoundedRectangle(cornerRadius: 6)
+                .stroke(Color.orange.opacity(0.5), lineWidth: 1)
+        )
+        .cornerRadius(6)
     }
     
     private var targetGatedModelId: String? {
