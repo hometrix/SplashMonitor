@@ -1667,6 +1667,7 @@ public class SplashService: ObservableObject {
         // cualquier motor que arranque después (desde la app, la terminal o un agente).
         ensureWatchdog()
         cleanStaleLocks()
+        try? FileManager.default.removeItem(at: runtimeDirectory.appendingPathComponent("serve-\(activePort).json"))
     }
     
     public func stopServer() {
@@ -1952,6 +1953,7 @@ public class SplashService: ObservableObject {
             // Ensure any existing splash process on this port is cleared
             await killSplashProcesses(port: port)
             self.cleanStaleLocks()
+            try? FileManager.default.removeItem(at: self.runtimeDirectory.appendingPathComponent("serve-\(port).json"))
             
             let splashPath = self.splashExecutablePath
             
