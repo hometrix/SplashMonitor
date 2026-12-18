@@ -89,7 +89,8 @@ final class AgentLaunchTests: XCTestCase {
         service.serverApiKey = ""
         XCTAssertEqual(service.effectiveClientApiKey, "splash")
         let openScript = service.agentLaunchScriptBody(agent: "claude", port: 8005, splashPath: "/opt/homebrew/bin/splash")
-        XCTAssertFalse(openScript.contains("SPLASH_API_KEY"))
+        XCTAssertFalse(openScript.contains("export SPLASH_API_KEY"))
+        XCTAssertTrue(openScript.contains("unset SPLASH_API_KEY"))
         XCTAssertTrue(openScript.contains("export ANTHROPIC_AUTH_TOKEN=\"splash\""))
     }
 }

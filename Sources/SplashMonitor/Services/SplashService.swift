@@ -510,6 +510,14 @@ public class SplashService: ObservableObject {
                 try? fm.removeItem(at: url)
             }
         }
+        for url in entries where url.lastPathComponent.hasPrefix("serve-") && url.pathExtension == "json" {
+            guard let data = try? Data(contentsOf: url),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let pid = json["pid"] as? Int, pid > 0 else { continue }
+            if kill(Int32(pid), 0) != 0 {
+                try? fm.removeItem(at: url)
+            }
+        }
     }
     
     // MARK: - Dependency Management
@@ -789,7 +797,6 @@ public class SplashService: ObservableObject {
             } else {
                 self.isRunning = false
                 self.status = nil
-        self.updateDockIconBadge(from: nil)
                 self.updateDockIconBadge(from: nil)
             }
         }
@@ -855,6 +862,14 @@ public class SplashService: ObservableObject {
             }
             return
         }
+
+        // Issue #17: si ningún puerto respondió tras caer el servidor sin lock vivo,
+        // limpiar estado y métricas para no quedar mostrando "Idle (Ready)".
+        self.isRunning = false
+        self.status = nil
+        self.activePid = nil
+        self.speedHistory.removeAll()
+        self.updateDockIconBadge(from: nil)
     }
     
     // MARK: - Local Installed Models
@@ -1888,6 +1903,7 @@ public class SplashService: ObservableObject {
     }
 
     public func startServer(model: String, port: Int = 8000) {
+        guard !isStartingServer else { return }
         guard isSplashInstalled else {
             installSplashDependency()
             return
@@ -1923,6 +1939,11 @@ public class SplashService: ObservableObject {
         
         self.isStartingServer = true
         self.startingModelId = validatedModel
+        self.timer?.invalidate()
+        self.previousRunningState = false
+        self.isRunning = false
+        self.status = nil
+        self.activePid = nil
         
         Task {
             // Limpieza de bloqueos muertos antes de arrancar (P-08).
@@ -1930,6 +1951,7 @@ public class SplashService: ObservableObject {
             
             // Ensure any existing splash process on this port is cleared
             await killSplashProcesses(port: port)
+            self.cleanStaleLocks()
             
             let splashPath = self.splashExecutablePath
             
@@ -2244,6 +2266,7 @@ public class SplashService: ObservableObject {
             let verifyEcho = (trimmedVerifyRows == "all") ? "\necho \"🎯 Verificación: Todas las filas (--verify-rows all)\"" : ""
             let expertMemEcho = (!expertMemoryFlag.isEmpty) ? "\necho \"🧠 Memoria Expertos MoE: \(trimmedExpertMem)\"" : ""
             
+            let exitPrompt = self.runInBackground ? "" : "\n    echo \"Presiona Enter para cerrar esta ventana...\"\n    read -r"
             let cmd = """
             echo "🌊 ==============================================="
             echo "🚀 Iniciando Servidor Splash..."
@@ -2262,9 +2285,7 @@ public class SplashService: ObservableObject {
             EXIT_CODE=$?
             if [ $EXIT_CODE -ne 0 ]; then
                 echo ""
-                echo "⚠️ Splash finalizó con código de salida: $EXIT_CODE"
-                echo "Presiona Enter para cerrar esta ventana..."
-                read -r
+                echo "⚠️ Splash finalizó con código de salida: $EXIT_CODE"\(exitPrompt)
             fi
             """
             
@@ -2286,7 +2307,7 @@ public class SplashService: ObservableObject {
                 
                 let proc = Process()
                 proc.executableURL = URL(fileURLWithPath: "/bin/bash")
-                proc.arguments = ["-c", "\"\(scriptURL.path)\" > \"\(logFileURL.path)\" 2>&1 &"]
+                proc.arguments = ["-c", "\"\(scriptURL.path)\" < /dev/null > \"\(logFileURL.path)\" 2>&1 &"]
                 try? proc.run()
                 proc.waitUntilExit()
             } else {

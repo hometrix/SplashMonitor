@@ -264,4 +264,30 @@ final class PollingTests: XCTestCase {
         for _ in 0..<5 { await service.checkServerStatus() }
         XCTAssertEqual(service.installedModels.count, 1)
     }
+
+    // MARK: Issue #17 — limpiar estado si el servidor cae sin dejar lock vivo
+
+    func testServerStopsClearingStateWhenNoLockFileRemains() async throws {
+        let dir = try TempDirectory()
+        let transport = StubStatusTransport()
+        let service = makeService(transport: transport,
+                                  terminator: RecordingServerTerminator(),
+                                  directory: dir.url)
+        let port = service.activePort
+
+        // 1. Servidor activo sin lock (o lock luego eliminado)
+        transport.setStatus(Fixtures.status(port: port), for: port)
+        await service.checkServerStatus()
+        XCTAssertTrue(service.isRunning)
+        XCTAssertNotNil(service.status)
+
+        // 2. El servidor muere y no queda ningún archivo .lock vivo
+        transport.setStatus(nil, for: port)
+        await service.checkServerStatus()
+
+        XCTAssertFalse(service.isRunning, "Debe marcar isRunning = false cuando ningún puerto responde")
+        XCTAssertNil(service.status, "Debe limpiar status para no seguir mostrando Idle (Ready)")
+        XCTAssertNil(service.activePid)
+        XCTAssertTrue(service.speedHistory.isEmpty)
+    }
 }

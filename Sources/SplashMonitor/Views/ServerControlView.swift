@@ -287,6 +287,7 @@ public struct ServerControlView: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                    .disabled(service.isStartingServer)
                     
                     Button {
                         if let url = URL(string: "http://127.0.0.1:\(service.activePort)") {
@@ -1378,6 +1379,7 @@ public struct ServerControlView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
+                .disabled(service.isStartingServer)
             }
         }
         .padding(10)

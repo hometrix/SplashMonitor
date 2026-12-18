@@ -60,6 +60,17 @@ public struct HardenedServerTerminator: ServerTerminating {
 
     private static let lsof = "/usr/sbin/lsof"
     private static let ps = "/bin/ps"
+    private static let pgrep = "/usr/bin/pgrep"
+
+    /// PIDs hijos verificados del motor (ej. `splash serve-native` hijo de `server.server`).
+    static func verifiedChildEnginePIDs(of parents: Set<Int32>) -> [Int32] {
+        var childPids: [Int32] = []
+        for parent in parents where parent > 0 {
+            let listing = CommandRunner.run(pgrep, ["-P", "\(parent)"])
+            childPids.append(contentsOf: ListerOutput.listeningPIDs(listing.output))
+        }
+        return verified(childPids)
+    }
 
     /// PIDs que escuchan en el puerto y cuyo comando pertenece al motor.
     static func verifiedEnginePIDs(port: Int) -> [Int32] {
@@ -93,20 +104,26 @@ public struct HardenedServerTerminator: ServerTerminating {
         targets.formUnion(Self.verified(candidatePids))
         guard !targets.isEmpty else { return }
 
-        for pid in targets { kill(pid, SIGINT) }
+        let children = Self.verifiedChildEnginePIDs(of: targets)
+
+        // SIGTERM primero: scripts lanzados en segundo plano (`&`) ignoran SIGINT por POSIX,
+        // mientras SIGTERM inicia el apagado limpio de `server.server` y su hijo `serve-native`.
+        for pid in targets { kill(pid, SIGTERM) }
+        for _ in 0..<50 {
+            if !Self.portIsListening(port) { return }
+            try? await Task.sleep(nanoseconds: 100_000_000)   // hasta 5 s
+        }
+
+        // Último recurso: SIGKILL a escuchas e hijos verificados del motor.
+        var killTargets = Set(Self.verifiedEnginePIDs(port: port))
+        killTargets.formUnion(Self.verified(children))
+        for pid in killTargets { kill(pid, SIGKILL) }
+
+        // Esperar a que el kernel libere el socket antes de permitir relanzar en el mismo puerto.
         for _ in 0..<30 {
             if !Self.portIsListening(port) { return }
             try? await Task.sleep(nanoseconds: 100_000_000)   // hasta 3 s
         }
-
-        for pid in Self.verifiedEnginePIDs(port: port) { kill(pid, SIGTERM) }
-        for _ in 0..<10 {
-            if !Self.portIsListening(port) { return }
-            try? await Task.sleep(nanoseconds: 100_000_000)   // hasta 1 s adicional
-        }
-
-        // Último recurso: solo PIDs reverificados como motor.
-        for pid in Self.verifiedEnginePIDs(port: port) { kill(pid, SIGKILL) }
     }
 
     public func stopEngineSynchronously(port: Int, candidatePids: [Int32]) {

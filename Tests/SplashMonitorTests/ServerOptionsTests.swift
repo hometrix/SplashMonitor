@@ -219,6 +219,7 @@ final class ServerOptionsTests: XCTestCase {
         XCTAssertTrue(cmdNormal.contains("👁️ Modalidad: Multimodal (Texto y Visión)"))
         
         // Con flag activo
+        service.isStartingServer = false
         service.languageOnly = true
         service.startServer(model: "incoai/Qwen3.6-35B-A3B-Splash", port: testPort)
         try await Task.sleep(nanoseconds: 80_000_000)
@@ -587,6 +588,27 @@ final class ServerOptionsTests: XCTestCase {
         """
         XCTAssertEqual(SplashApiKeySync.parseApiKeyFromStartScript(script), "sk-splash-parsed123")
         XCTAssertNil(SplashApiKeySync.parseApiKeyFromStartScript("\"/opt/homebrew/bin/splash\" serve --port \"8005\""))
+    }
+
+    func testStartServerIgnoresConcurrentCallWhileStarting() async throws {
+        let dir = try TempDirectory()
+        let (service, capturedCommand) = makeService(directory: dir.url)
+        service.isRunning = true
+
+        service.startServer(model: "mlx-community/Qwen4-35B-A3B-4bit", port: testPort)
+        XCTAssertTrue(service.isStartingServer, "Debe marcar isStartingServer al iniciar")
+        XCTAssertFalse(service.isRunning, "Debe resetear isRunning antes de reiniciar")
+
+        // Segunda llamada inmediata mientras ya está iniciando: debe ignorarse
+        service.startServer(model: "Birdlex/Qwen4-35B-A3B-CyberSec-Agent-v1-MLX-4bit", port: testPort)
+        XCTAssertEqual(service.startingModelId, "mlx-community/Qwen4-35B-A3B-4bit")
+
+        guard let cmd = try await waitForCommand(capturedCommand) else {
+            XCTFail("No command captured")
+            return
+        }
+        XCTAssertTrue(cmd.contains("mlx-community/Qwen4-35B-A3B-4bit"))
+        XCTAssertFalse(cmd.contains("Birdlex/Qwen4-35B-A3B-CyberSec-Agent-v1-MLX-4bit"))
     }
 }
 
