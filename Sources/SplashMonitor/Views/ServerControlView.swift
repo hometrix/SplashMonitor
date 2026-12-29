@@ -810,8 +810,9 @@ public struct ServerControlView: View {
                 }
             }
             
-            // Fila 3: Optimizaciones Splash 1.3.2+ (Estado GDN BF16, Presupuesto Thinking y Caché SSD)
-            HStack(spacing: 8) {
+            // Fila 3: Optimizaciones Splash 1.3.2+ / 1.8+ / 1.9+ (divididas en 2 filas para evitar desbordamiento horizontal)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
                 // Selector de Formato de Estado Recurrente GDN (--state-format)
                 Menu {
                     Button {
@@ -992,10 +993,12 @@ public struct ServerControlView: View {
                 ))
 
                 Divider()
-                    .frame(height: 14)
-                
-                // Toggle Caché SSD Persistente (--persistent-cache)
-                Toggle(isOn: $service.persistentCache) {
+                    Spacer()
+                }
+
+                HStack(spacing: 8) {
+                    // Toggle Caché SSD Persistente (--persistent-cache)
+                    Toggle(isOn: $service.persistentCache) {
                     HStack(spacing: 4) {
                         Image(systemName: service.persistentCache ? "internaldrive.fill" : "internaldrive")
                             .font(.system(size: 10))
@@ -1129,6 +1132,7 @@ public struct ServerControlView: View {
                 ))
                 
                 Spacer()
+                }
             }
             .padding(.top, 2)
             
