@@ -111,6 +111,10 @@ public class SplashService: ObservableObject {
     @Published public var lastInstallErrorWasRateLimit: Bool = false
     @Published public var lastFailedInstallRepoId: String? = nil
     @Published public var lastFailedInstallLanguageOnly: Bool = false
+    @Published public var modelUpdates: [String: ModelUpdateInfo] = [:]
+    @Published public var isCheckingModelUpdates: Bool = false
+    @AppStorage("lastModelUpdateCheckTimestamp") public var lastModelUpdateCheckTimestamp: Double = 0
+    @AppStorage("notifiedModelUpdateSignatures") public var notifiedModelUpdateSignatures: String = ""
     @AppStorage("languageOnly") public var languageOnly: Bool = false
     @AppStorage("customServerFlags") public var customServerFlags: String = ""
     /// JSON `{"<id de modelo>": "<flags>"}`; ver `PerModelServerFlags`.
@@ -126,8 +130,12 @@ public class SplashService: ObservableObject {
     @AppStorage("expertMemory") public var expertMemory: String = "auto" // "auto", "off", "4G", "8G", "12G", "16G", "24G"
 
     // Splash 1.8.x Qwen4 Optimal Settings (--kv-format, --default-reasoning-effort)
-    @AppStorage("kvFormat") public var kvFormat: String = "auto" // "auto", "nvfp4", "int8", "bf16"
+    @AppStorage("kvFormat") public var kvFormat: String = "auto" // "auto", "nvfp4", "int8", "bf16", "q4_gs32_zpf16"
     @AppStorage("defaultReasoningEffort") public var defaultReasoningEffort: String = "auto" // "auto", "none", "low", "high", "xhigh"
+
+    // Splash 1.9.x Settings (--activations, --expert-file-cache)
+    @AppStorage("activations") public var activations: String = "auto" // "auto" | "bf16"
+    @AppStorage("expertFileCache") public var expertFileCache: String = "off" // "off" | "on"
 
     // Splash 1.7.x Sampling Defaults (--sampling-default)
     @AppStorage("samplingPreset") public var samplingPreset: String = SamplingPreset.automatic.rawValue
@@ -471,6 +479,7 @@ public class SplashService: ObservableObject {
             Task {
                 await fetchOnlineModels()
                 await checkForUpdate()
+                await checkForModelUpdates(force: false)
                 refreshAgentAvailability()
             }
         }
@@ -1179,6 +1188,52 @@ public class SplashService: ObservableObject {
     
     // MARK: - Online Models Catalog (Hugging Face)
     
+    /// Verifica si los modelos instalados tienen commits nuevos o versiones sucesoras en Hugging Face.
+    /// En modo automático (`force: false`) respeta un intervalo de 12 horas para evitar límites 429.
+    public func checkForModelUpdates(force: Bool = false) async {
+        guard !isCheckingModelUpdates else { return }
+        let now = Date().timeIntervalSince1970
+        if !force && (now - lastModelUpdateCheckTimestamp) < 43_200 {
+            return
+        }
+        let modelsSnapshot = self.installedModels
+        guard !modelsSnapshot.isEmpty else { return }
+
+        self.isCheckingModelUpdates = true
+        let token = HFDownloadHelper.resolveToken()
+        let updates = await ModelUpdateChecker.checkUpdates(
+            for: modelsSnapshot,
+            modelsDirectory: self.modelsDirectory,
+            token: token
+        )
+        self.modelUpdates = updates
+        self.lastModelUpdateCheckTimestamp = Date().timeIntervalSince1970
+        self.isCheckingModelUpdates = false
+
+        var notified = Set(
+            notifiedModelUpdateSignatures
+                .split(separator: "\n")
+                .map(String.init)
+        )
+        var added = false
+        for (_, info) in updates where info.hasAnyUpdate {
+            if !notified.contains(info.signature) {
+                notified.insert(info.signature)
+                added = true
+                let detail = info.hasNewerRepo
+                    ? "Nueva versión detectada: \(info.newerRepoId ?? "")"
+                    : "Nuevo commit disponible en Hugging Face"
+                NotificationService.shared.notifyModelUpdateAvailable(
+                    modelName: info.repoId.components(separatedBy: "/").last ?? info.repoId,
+                    detail: detail
+                )
+            }
+        }
+        if added {
+            notifiedModelUpdateSignatures = notified.sorted().joined(separator: "\n")
+        }
+    }
+
     public func fetchOnlineModels() async {
         self.isLoadingOnlineModels = true
         var allItems: [String: HuggingFaceModelItem] = [:]
@@ -1289,6 +1344,37 @@ public class SplashService: ObservableObject {
             createdAt: "2026-10-26T00:00:00.000Z"
         )
         allItems[flintGGUF.id] = flintGGUF
+
+        // 6. Modelos Splash 1.9.x: Muse Glimmer 1.5 y Mistral 5 Nano
+        let museGlimmer = HuggingFaceModelItem(
+            id: "meta-models/Muse-Glimmer-1.5-30B-GGUF:INT4-Q4_K",
+            likes: 1500,
+            downloads: 80000,
+            tags: ["splash", "muse-glimmer", "gguf", "vision", "video", "1m"],
+            pipelineTag: "text-generation",
+            createdAt: "2026-12-20T00:00:00.000Z"
+        )
+        allItems[museGlimmer.id] = museGlimmer
+
+        let mistral5NanoIQ2 = HuggingFaceModelItem(
+            id: "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF:UD-IQ2_XXS",
+            likes: 1300,
+            downloads: 50000,
+            tags: ["splash", "mistral-5-nano", "gguf", "moe", "1m"],
+            pipelineTag: "text-generation",
+            createdAt: "2026-12-28T00:00:00.000Z"
+        )
+        allItems[mistral5NanoIQ2.id] = mistral5NanoIQ2
+
+        let mistral5NanoIQ3 = HuggingFaceModelItem(
+            id: "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF:UD-IQ3_XXS",
+            likes: 1100,
+            downloads: 40000,
+            tags: ["splash", "mistral-5-nano", "gguf", "moe", "1m"],
+            pipelineTag: "text-generation",
+            createdAt: "2026-12-28T00:00:00.000Z"
+        )
+        allItems[mistral5NanoIQ3.id] = mistral5NanoIQ3
 
         // Fetch dinámico de Ornith y Flint desde HuggingFace
         for searchTerm in ["Ornith-1.5-122B", "flint-GGUF"] {
@@ -2195,7 +2281,7 @@ public class SplashService: ObservableObject {
 
             var kvFormatFlag = ""
             let trimmedKv = self.kvFormat.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if ["nvfp4", "int8", "bf16"].contains(trimmedKv) {
+            if ["nvfp4", "int8", "bf16", "q4_gs32_zpf16"].contains(trimmedKv) {
                 kvFormatFlag = "--kv-format \"\(trimmedKv)\""
             }
 
@@ -2231,6 +2317,16 @@ public class SplashService: ObservableObject {
                     expertMemoryFlag = "--expert-memory \"\(trimmedExpertMem)\""
                 }
             }
+
+            var activationsFlag = ""
+            if self.activations.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "bf16" {
+                activationsFlag = "--activations \"bf16\""
+            }
+
+            var expertFileCacheFlag = ""
+            if self.expertFileCache.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "on" {
+                expertFileCacheFlag = "--expert-file-cache \"on\""
+            }
             
             // Flags CLI adicionales proporcionados por el usuario (ej. --no-webui --max-cache-disk 50GB)
             let (customTokens, customError) = ServerCLIValidator.validateAndTokenize(self.customServerFlags)
@@ -2251,7 +2347,7 @@ public class SplashService: ObservableObject {
             self.syncApiKeyToClients(apiKey: trimmedApiKey, port: port)
             let apiKeyFlag = trimmedApiKey.isEmpty ? "" : "--api-key \"\(trimmedApiKey)\""
             let samplingFlag = self.currentSamplingValues?.cliString() ?? ""
-            let extraOptions = [hostFlag, allowedHostFlags, allowedOriginFlags, apiKeyFlag, contextFlag, idleReleaseFlag, maxMemoryFlag, languageFlag, stateFormatFlag, kvFormatFlag, reasoningEffortFlag, thinkingBudgetFlag, persistentCacheFlag, verifyRowsFlag, expertMemoryFlag, samplingFlag, customFlagsString].filter { !$0.isEmpty }.joined(separator: " ")
+            let extraOptions = [hostFlag, allowedHostFlags, allowedOriginFlags, apiKeyFlag, contextFlag, idleReleaseFlag, maxMemoryFlag, languageFlag, stateFormatFlag, kvFormatFlag, reasoningEffortFlag, thinkingBudgetFlag, persistentCacheFlag, verifyRowsFlag, expertMemoryFlag, activationsFlag, expertFileCacheFlag, samplingFlag, customFlagsString].filter { !$0.isEmpty }.joined(separator: " ")
             let effectiveLaunchModel = ModelIDValidator.launchModelId(validatedModel)
             let runCmd = "\"\(splashPath)\" serve --model \"\(effectiveLaunchModel)\" --port \"\(port)\" \(extraOptions) \(aliasFlags)"
             
@@ -2466,6 +2562,9 @@ public class SplashService: ObservableObject {
         var hasSplashSection = false
         var splashBaseUrlUpdated = false
 
+        let targetContextTokens = codexContextWindowTokens()
+        let targetCompactLimit = Int(Double(targetContextTokens) * 0.85)
+
         for (i, line) in lines.enumerated() {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("[") && trimmed.hasSuffix("]") {
@@ -2480,6 +2579,24 @@ public class SplashService: ObservableObject {
                 lines[i] = "model_provider = \"splash\""
                 hasModelProvider = true
                 updated = true
+            } else if trimmed.hasPrefix("model_context_window") && trimmed.contains("=") {
+                if let current = trimmed.split(separator: "=", maxSplits: 1).last.flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }),
+                   current > targetContextTokens {
+                    lines[i] = "model_context_window = \(targetContextTokens)"
+                    updated = true
+                }
+            } else if trimmed.hasPrefix("model_auto_compact_token_limit") && trimmed.contains("=") {
+                if let current = trimmed.split(separator: "=", maxSplits: 1).last.flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }),
+                   current >= targetContextTokens {
+                    lines[i] = "model_auto_compact_token_limit = \(targetCompactLimit)"
+                    updated = true
+                }
+            } else if trimmed.hasPrefix("model_post_turn_compact_threshold_percent") && trimmed.contains("=") {
+                if let current = trimmed.split(separator: "=", maxSplits: 1).last.flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }),
+                   current >= 100 {
+                    lines[i] = "model_post_turn_compact_threshold_percent = 85"
+                    updated = true
+                }
             } else if trimmed.hasPrefix("model_catalog_json") && trimmed.contains("=") {
                 lines[i] = "# \(trimmed) # disabled by Splash Monitor"
                 updated = true
@@ -2515,6 +2632,23 @@ public class SplashService: ObservableObject {
             } else {
                 try? newContent.write(to: codexConfigURL, atomically: true, encoding: .utf8)
             }
+        }
+    }
+
+    public func codexContextWindowTokens() -> Int {
+        let lower = maxContext.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch lower {
+        case "32k": return 32_768
+        case "64k": return 65_536
+        case "128k", "auto", "": return 131_072
+        case "256k": return 262_144
+        case "512k": return 524_288
+        case "1m", "1024k": return 1_048_576
+        default:
+            if lower.hasSuffix("k"), let n = Int(lower.dropLast()), n > 0 {
+                return n * 1024
+            }
+            return 131_072
         }
     }
     

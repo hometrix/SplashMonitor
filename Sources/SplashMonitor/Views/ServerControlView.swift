@@ -920,12 +920,16 @@ public struct ServerControlView: View {
 
                 // Selector Formato KV Cache (--kv-format)
                 Menu {
-                    ForEach(["auto", "nvfp4", "int8", "bf16"], id: \.self) { fmt in
+                    ForEach(["auto", "nvfp4", "int8", "bf16", "q4_gs32_zpf16"], id: \.self) { fmt in
                         Button {
                             service.kvFormat = fmt
                         } label: {
                             HStack {
-                                Text(fmt == "nvfp4" ? "NVFP4 (Qwen4 Nativo)" : fmt.uppercased())
+                                Text(
+                                    fmt == "nvfp4"
+                                        ? "NVFP4 (Qwen4 Nativo)"
+                                        : (fmt == "q4_gs32_zpf16" ? "Q4_GS32_ZPF16 (Muse Glimmer)" : fmt.uppercased())
+                                )
                                 if service.kvFormat.lowercased() == fmt { Image(systemName: "checkmark") }
                             }
                         }
@@ -1050,6 +1054,78 @@ public struct ServerControlView: View {
                 .help(tr(
                     es: "Verificación de tokens de borrador especulativos (--verify-rows). 'auto' adapta la verificación aumentando la velocidad de decodificación. 'all' verifica todas las filas para determinismo.",
                     en: "Speculative draft verification mode (--verify-rows). 'auto' adapts verification boosting decode speed. 'all' verifies all rows for determinism."
+                ))
+
+                Divider()
+                    .frame(height: 14)
+
+                // Selector Activaciones (--activations, Splash 1.9.2+)
+                Menu {
+                    ForEach(["auto", "bf16"], id: \.self) { mode in
+                        Button {
+                            service.activations = mode
+                        } label: {
+                            HStack {
+                                Text(mode == "auto" ? tr(es: "Auto (INT8 en M5+)", en: "Auto (INT8 on M5+)") : "BF16")
+                                if service.activations.lowercased() == mode { Image(systemName: "checkmark") }
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "bolt.circle")
+                            .font(.system(size: 10))
+                            .foregroundColor(service.activations == "bf16" ? .orange : .secondary)
+                        Text("Act: \(service.activations.uppercased())")
+                            .font(.system(size: 10, design: .monospaced))
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(Color.secondary.opacity(0.08))
+                    .cornerRadius(5)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help(tr(
+                    es: "Precisión de activaciones (--activations, Splash 1.9.2+). 'auto' acelera prefill en M5+; 'bf16' fuerza precisión completa.",
+                    en: "Activation precision (--activations, Splash 1.9.2+). 'auto' speeds up prefill on M5+; 'bf16' forces full precision."
+                ))
+
+                Divider()
+                    .frame(height: 14)
+
+                // Selector Caché de Expertos en macOS (--expert-file-cache, Splash 1.9.1+)
+                Menu {
+                    ForEach(["off", "on"], id: \.self) { mode in
+                        Button {
+                            service.expertFileCache = mode
+                        } label: {
+                            HStack {
+                                Text(mode == "on" ? tr(es: "On (Caché macOS)", en: "On (macOS File Cache)") : "Off")
+                                if service.expertFileCache.lowercased() == mode { Image(systemName: "checkmark") }
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "internaldrive")
+                            .font(.system(size: 10))
+                            .foregroundColor(service.expertFileCache == "on" ? .green : .secondary)
+                        Text("ExpCache: \(service.expertFileCache.uppercased())")
+                            .font(.system(size: 10, design: .monospaced))
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(Color.secondary.opacity(0.08))
+                    .cornerRadius(5)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help(tr(
+                    es: "Caché de archivos de macOS para expertos en streaming (--expert-file-cache, Splash 1.9.1+).",
+                    en: "macOS file cache for streamed experts (--expert-file-cache, Splash 1.9.1+)."
                 ))
                 
                 Spacer()

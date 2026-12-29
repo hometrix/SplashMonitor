@@ -106,6 +106,22 @@ public final class NotificationService: ObservableObject {
         
         postNotification(id: "splash.memory.critical", content: content)
     }
+
+    /// Envía una notificación discreta cuando un modelo instalado recibe actualización o nueva versión.
+    public func notifyModelUpdateAvailable(modelName: String, detail: String) {
+        guard isNotificationsEnabled else { return }
+
+        let content = UNMutableNotificationContent()
+        content.title = "Splash Monitor"
+        let isSpanish = Localization.shared.isSpanish
+        content.subtitle = isSpanish
+            ? "✨ Actualización disponible: \(modelName)"
+            : "✨ Model update available: \(modelName)"
+        content.body = detail
+        content.sound = .default
+
+        postNotification(id: "splash.model.update", content: content)
+    }
     
     private func postNotification(id: String, content: UNMutableNotificationContent) {
         let request = UNNotificationRequest(

@@ -610,6 +610,25 @@ final class ServerOptionsTests: XCTestCase {
         XCTAssertTrue(cmd.contains("mlx-community/Qwen4-35B-A3B-4bit"))
         XCTAssertFalse(cmd.contains("Birdlex/Qwen4-35B-A3B-CyberSec-Agent-v1-MLX-4bit"))
     }
+
+    func testServerLaunchWithSplash193Features() async throws {
+        let dir = try TempDirectory()
+        let (service, capturedCommand) = makeService(directory: dir.url)
+        service.kvFormat = "q4_gs32_zpf16"
+        service.activations = "bf16"
+        service.expertFileCache = "on"
+
+        service.startServer(model: "meta-models/Muse-Glimmer-1.5-30B-GGUF:INT4-Q4_K", port: testPort)
+
+        guard let cmd = try await waitForCommand(capturedCommand) else {
+            XCTFail("No command captured")
+            return
+        }
+
+        XCTAssertTrue(cmd.contains("--kv-format \"q4_gs32_zpf16\""), "Debe inyectar --kv-format q4_gs32_zpf16: \(cmd)")
+        XCTAssertTrue(cmd.contains("--activations \"bf16\""), "Debe inyectar --activations bf16: \(cmd)")
+        XCTAssertTrue(cmd.contains("--expert-file-cache \"on\""), "Debe inyectar --expert-file-cache on: \(cmd)")
+    }
 }
 
 /// Helper para capturar valores dentro de closures concurrentes en tests

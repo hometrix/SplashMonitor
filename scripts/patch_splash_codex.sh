@@ -82,7 +82,22 @@ with open(path, "r", encoding="utf-8") as f:
     content = f.read()
 
 if is_modular:
-    # 1. Fallback tolerante en normalize_input
+    # 1. Fallback tolerante en normalize_input (Splash 1.7/1.8, 1.9.1 y 1.9.3+)
+    target_norm_193 = '''        else:
+            raise APIError(
+                400,
+                "only message, reasoning, function_call, function_call_output, "
+                "custom_tool_call, custom_tool_call_output, tool_search_call, "
+                "tool_search_output, additional_tools, compaction and "
+                "compaction_trigger input items are supported",
+            )'''
+    target_norm_191 = '''        else:
+            raise APIError(
+                400,
+                "only message, reasoning, function_call, function_call_output, "
+                "custom_tool_call, custom_tool_call_output and additional_tools "
+                "input items are supported",
+            )'''
     target_norm = '''        else:
             raise APIError(
                 400,
@@ -122,7 +137,11 @@ if is_modular:
                         }
                     )'''
     
-    if target_norm in content:
+    if target_norm_193 in content:
+        content = content.replace(target_norm_193, repl_norm, 1)
+    elif target_norm_191 in content:
+        content = content.replace(target_norm_191, repl_norm, 1)
+    elif target_norm in content:
         content = content.replace(target_norm, repl_norm, 1)
     else:
         print("⚠️ No se encontró el bloque de validación estricta de normalize_input.")

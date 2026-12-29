@@ -125,6 +125,17 @@ public struct MainWindowView: View {
                                             .background(Color.green)
                                             .clipShape(Capsule())
                                     }
+                                } else if item == .models {
+                                    let updatesCount = service.modelUpdates.values.filter { $0.hasAnyUpdate }.count
+                                    if updatesCount > 0 {
+                                        Text("\(updatesCount)")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundColor(.white)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 1)
+                                            .background(Color.orange)
+                                            .clipShape(Capsule())
+                                    }
                                 }
                             }
                             .padding(.horizontal, 10)

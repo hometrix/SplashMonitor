@@ -86,6 +86,46 @@ public struct ModelManagerView: View {
     // MARK: - Installed Models Tab
     private var installedModelsList: some View {
         VStack(spacing: 8) {
+            HStack {
+                let updatesCount = service.modelUpdates.values.filter { $0.hasAnyUpdate }.count
+                if updatesCount > 0 {
+                    Label(
+                        tr(
+                            es: "\(updatesCount) modelo(s) con mejora disponible",
+                            en: "\(updatesCount) model update(s) available"
+                        ),
+                        systemImage: "sparkles"
+                    )
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundColor(.orange)
+                } else {
+                    Text(tr(es: "Modelos locales en Splash", en: "Local models in Splash"))
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary)
+                }
+                Spacer()
+                Button {
+                    Task {
+                        await service.checkForModelUpdates(force: true)
+                    }
+                } label: {
+                    if service.isCheckingModelUpdates {
+                        HStack(spacing: 4) {
+                            ProgressView()
+                                .controlSize(.mini)
+                            Text(tr(es: "Buscando...", en: "Checking..."))
+                                .font(.system(size: 10))
+                        }
+                    } else {
+                        Label(tr(es: "Buscar actualizaciones", en: "Check Updates"), systemImage: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 10))
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .disabled(service.isCheckingModelUpdates || service.installedModels.isEmpty)
+            }
+
             if service.installedModels.isEmpty {
                 VStack(spacing: 6) {
                     Image(systemName: "shippingbox")
@@ -151,6 +191,45 @@ public struct ModelManagerView: View {
                                         Text(model.formattedSize)
                                             .font(.system(size: 10, weight: .medium, design: .monospaced))
                                             .foregroundColor(.primary)
+                                    }
+
+                                    if let update = service.modelUpdates[model.repoId], update.hasAnyUpdate {
+                                        HStack(spacing: 6) {
+                                            if update.hasInPlaceUpdate {
+                                                Text(tr(es: "Actualización disponible", en: "Update available"))
+                                                    .font(.system(size: 9, weight: .semibold))
+                                                    .padding(.horizontal, 5)
+                                                    .padding(.vertical, 2)
+                                                    .background(Color.orange.opacity(0.18))
+                                                    .foregroundColor(.orange)
+                                                    .cornerRadius(4)
+
+                                                Button(tr(es: "Actualizar", en: "Update")) {
+                                                    service.installModel(repoId: model.repoId)
+                                                }
+                                                .buttonStyle(.bordered)
+                                                .controlSize(.mini)
+                                                .disabled(service.isInstalling)
+                                            }
+                                            if update.hasNewerRepo, let newerRepo = update.newerRepoId {
+                                                let shortNew = newerRepo.components(separatedBy: "/").last ?? newerRepo
+                                                Text(tr(es: "Nueva versión: \(shortNew)", en: "Newer release: \(shortNew)"))
+                                                    .font(.system(size: 9, weight: .semibold))
+                                                    .padding(.horizontal, 5)
+                                                    .padding(.vertical, 2)
+                                                    .background(Color.purple.opacity(0.18))
+                                                    .foregroundColor(.purple)
+                                                    .cornerRadius(4)
+
+                                                Button(tr(es: "Instalar", en: "Install")) {
+                                                    service.installModel(repoId: newerRepo)
+                                                }
+                                                .buttonStyle(.bordered)
+                                                .controlSize(.mini)
+                                                .disabled(service.isInstalling)
+                                            }
+                                        }
+                                        .padding(.top, 2)
                                     }
                                 }
                                 
