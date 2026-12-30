@@ -228,6 +228,16 @@ public struct ModelManagerView: View {
                                                 .controlSize(.mini)
                                                 .disabled(service.isInstalling)
                                             }
+
+                                            if let notesURL = update.notesURL {
+                                                Button {
+                                                    NSWorkspace.shared.open(notesURL)
+                                                } label: {
+                                                    Label(tr(es: "Ver notas", en: "Notes"), systemImage: "arrow.up.right.square")
+                                                }
+                                                .buttonStyle(.bordered)
+                                                .controlSize(.mini)
+                                            }
                                         }
                                         .padding(.top, 2)
                                     }

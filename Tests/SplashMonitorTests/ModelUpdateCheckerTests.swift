@@ -65,6 +65,15 @@ final class ModelUpdateCheckerTests: XCTestCase {
         XCTAssertTrue(updated.hasInPlaceUpdate)
         XCTAssertTrue(updated.hasNewerRepo)
         XCTAssertTrue(updated.hasAnyUpdate)
+        XCTAssertEqual(updated.notesURL?.absoluteString, "https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-v2-MLX-4bit")
+
+        let commitOnly = ModelUpdateInfo(
+            repoId: "AtomicChat/Qwen4-35B-A3B-Uncensored-MLX-AD-4bit",
+            localCommitSha: "abc1234",
+            remoteCommitSha: "def5678",
+            remoteLastModified: nil
+        )
+        XCTAssertEqual(commitOnly.notesURL?.absoluteString, "https://huggingface.co/AtomicChat/Qwen4-35B-A3B-Uncensored-MLX-AD-4bit/commits/main")
     }
 
     @MainActor
@@ -93,5 +102,21 @@ final class ModelUpdateCheckerTests: XCTestCase {
         XCTAssertTrue(updated.contains("model_context_window = 262144"))
         XCTAssertTrue(updated.contains("model_auto_compact_token_limit = 222822"))
         XCTAssertTrue(updated.contains("model_post_turn_compact_threshold_percent = 85"))
+    }
+
+    func testParseCommitsJSONStopsAtLocalSha() throws {
+        let json = """
+        [
+          {"id": "newsha1234567", "date": "2026-12-29T10:00:00.000Z", "title": "Improve chat_template", "message": "Fix tool call formatting"},
+          {"id": "midsha7654321", "date": "2026-12-25T10:00:00.000Z", "title": "Re-quantize weights", "message": ""},
+          {"id": "oldsha0000000", "date": "2026-12-10T10:00:00.000Z", "title": "Initial commit", "message": ""}
+        ]
+        """.data(using: .utf8)!
+
+        let summary = ModelUpdateChecker.parseCommitsJSON(json, stopAtSha: "oldsha0000000")
+        XCTAssertTrue(summary.contains("Improve chat_template"))
+        XCTAssertTrue(summary.contains("Fix tool call formatting"))
+        XCTAssertTrue(summary.contains("Re-quantize weights"))
+        XCTAssertFalse(summary.contains("Initial commit"))
     }
 }

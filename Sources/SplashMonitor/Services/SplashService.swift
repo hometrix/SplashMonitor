@@ -115,6 +115,7 @@ public class SplashService: ObservableObject {
     @Published public var isCheckingModelUpdates: Bool = false
     @AppStorage("lastModelUpdateCheckTimestamp") public var lastModelUpdateCheckTimestamp: Double = 0
     @AppStorage("notifiedModelUpdateSignatures") public var notifiedModelUpdateSignatures: String = ""
+    @AppStorage("cachedModelUpdatesJSON") public var cachedModelUpdatesJSON: String = "{}"
     @AppStorage("languageOnly") public var languageOnly: Bool = false
     @AppStorage("customServerFlags") public var customServerFlags: String = ""
     /// JSON `{"<id de modelo>": "<flags>"}`; ver `PerModelServerFlags`.
@@ -471,6 +472,9 @@ public class SplashService: ObservableObject {
         checkDependencies()
         startPolling()
         refreshInstalledModels()
+        if dataDirectoryRoot == nil {
+            loadCachedModelUpdates()
+        }
         cleanLegacyArtifacts()
         SystemMemoryPressureSentinel.shared.delegate = self
         // `bootstrapNetwork: false` evita tráfico real (Hugging Face, GitHub) en las
@@ -1188,6 +1192,32 @@ public class SplashService: ObservableObject {
     
     // MARK: - Online Models Catalog (Hugging Face)
     
+    /// Restaura las actualizaciones detectadas previamente para que no desaparezcan al reiniciar la app.
+    private func loadCachedModelUpdates() {
+        guard let data = cachedModelUpdatesJSON.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode([String: ModelUpdateInfo].self, from: data) else {
+            return
+        }
+        var filtered: [String: ModelUpdateInfo] = [:]
+        for (repoId, info) in decoded where installedModels.contains(where: { $0.repoId == repoId }) {
+            let currentLocalSha = ModelUpdateChecker.localSnapshotInfo(for: repoId, modelsDirectory: modelsDirectory).commitSha
+            if let currentLocalSha, let remote = info.remoteCommitSha, currentLocalSha == remote && !info.hasNewerRepo {
+                continue
+            }
+            filtered[repoId] = info
+        }
+        self.modelUpdates = filtered
+    }
+
+    private func saveCachedModelUpdates(_ updates: [String: ModelUpdateInfo]) {
+        guard dataDirectoryRoot == nil,
+              let data = try? JSONEncoder().encode(updates),
+              let json = String(data: data, encoding: .utf8) else {
+            return
+        }
+        cachedModelUpdatesJSON = json
+    }
+
     /// Verifica si los modelos instalados tienen commits nuevos o versiones sucesoras en Hugging Face.
     /// En modo automático (`force: false`) respeta un intervalo de 12 horas para evitar límites 429.
     public func checkForModelUpdates(force: Bool = false) async {
@@ -1207,6 +1237,7 @@ public class SplashService: ObservableObject {
             token: token
         )
         self.modelUpdates = updates
+        saveCachedModelUpdates(updates)
         self.lastModelUpdateCheckTimestamp = Date().timeIntervalSince1970
         self.isCheckingModelUpdates = false
 

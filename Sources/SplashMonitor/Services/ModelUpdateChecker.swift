@@ -47,6 +47,39 @@ public struct ModelUpdateInfo: Identifiable, Equatable, Codable, Sendable {
     public var signature: String {
         "\(repoId)|\(remoteCommitSha ?? "")|\(newerRepoId ?? "")"
     }
+
+    /// URL directa en Hugging Face para leer los commits o la ficha del nuevo repositorio.
+    public var notesURL: URL? {
+        let targetRaw = hasNewerRepo ? (newerRepoId ?? repoId) : repoId
+        let targetBase = targetRaw.split(separator: ":", maxSplits: 1).first.map(String.init) ?? targetRaw
+        let urlString = hasNewerRepo
+            ? "https://huggingface.co/\(targetBase)"
+            : "https://huggingface.co/\(targetBase)/commits/main"
+        return URL(string: urlString)
+    }
+}
+
+/// Notas de cambios (commits recientes y ficha README) de una actualización de modelo en Hugging Face.
+public struct ModelReleaseNotes: Equatable, Sendable {
+    public let repoId: String
+    public let targetRepoId: String
+    public let commitsSummary: String
+    public let readmeExcerpt: String?
+    public let webURL: URL?
+
+    public init(
+        repoId: String,
+        targetRepoId: String,
+        commitsSummary: String,
+        readmeExcerpt: String?,
+        webURL: URL?
+    ) {
+        self.repoId = repoId
+        self.targetRepoId = targetRepoId
+        self.commitsSummary = commitsSummary
+        self.readmeExcerpt = readmeExcerpt
+        self.webURL = webURL
+    }
 }
 
 /// Verifica en Hugging Face si un modelo instalado tiene nuevos commits en su repo
@@ -236,5 +269,80 @@ public enum ModelUpdateChecker {
             }
         }
         return results
+    }
+
+    /// Formatea los commits recientes de Hugging Face deteniéndose al llegar a `stopAtSha`.
+    public static func parseCommitsJSON(_ data: Data, stopAtSha: String? = nil, limit: Int = 8) -> String {
+        guard let items = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            return ""
+        }
+        var lines: [String] = []
+        for item in items {
+            let sha = (item["id"] as? String) ?? ""
+            if let stop = stopAtSha, !stop.isEmpty, sha.caseInsensitiveCompare(stop) == .orderedSame {
+                break
+            }
+            let shortSha = String(sha.prefix(7))
+            let dateStr = ((item["date"] as? String) ?? "").prefix(10)
+            let title = ((item["title"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let msg = ((item["message"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+
+            var entry = "• [\(dateStr)] \(shortSha): \(title.isEmpty ? "Sin título" : title)"
+            if !msg.isEmpty && msg != title {
+                entry += "\n  \(msg)"
+            }
+            lines.append(entry)
+            if lines.count >= limit { break }
+        }
+        return lines.joined(separator: "\n\n")
+    }
+
+    /// Obtiene las notas de la actualización (commits desde la versión local y extracto de README si es un repo nuevo).
+    public static func fetchReleaseNotes(for update: ModelUpdateInfo, token: String?) async -> ModelReleaseNotes {
+        let targetRepoRaw = update.hasNewerRepo ? (update.newerRepoId ?? update.repoId) : update.repoId
+        let targetRepo = targetRepoRaw.split(separator: ":", maxSplits: 1).first.map(String.init) ?? targetRepoRaw
+        let stopSha = update.hasNewerRepo ? nil : update.localCommitSha
+
+        var commitsSummary = ""
+        if let commitsURL = URL(string: "https://huggingface.co/api/models/\(targetRepo)/commits/main") {
+            var req = URLRequest(url: commitsURL, timeoutInterval: 8)
+            if let token, !token.isEmpty {
+                req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            }
+            if let (data, resp) = try? await URLSession.shared.data(for: req),
+               let http = resp as? HTTPURLResponse,
+               http.statusCode == 200 {
+                commitsSummary = parseCommitsJSON(data, stopAtSha: stopSha)
+            }
+        }
+
+        var readmeExcerpt: String? = nil
+        if let readmeURL = URL(string: "https://huggingface.co/\(targetRepo)/raw/main/README.md") {
+            var req = URLRequest(url: readmeURL, timeoutInterval: 8)
+            if let token, !token.isEmpty {
+                req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            }
+            if let (data, resp) = try? await URLSession.shared.data(for: req),
+               let http = resp as? HTTPURLResponse,
+               http.statusCode == 200,
+               let text = String(data: data, encoding: .utf8) {
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    readmeExcerpt = String(trimmed.prefix(3500))
+                }
+            }
+        }
+
+        let webString = update.hasNewerRepo
+            ? "https://huggingface.co/\(targetRepo)"
+            : "https://huggingface.co/\(targetRepo)/commits/main"
+
+        return ModelReleaseNotes(
+            repoId: update.repoId,
+            targetRepoId: targetRepoRaw,
+            commitsSummary: commitsSummary,
+            readmeExcerpt: readmeExcerpt,
+            webURL: URL(string: webString)
+        )
     }
 }
